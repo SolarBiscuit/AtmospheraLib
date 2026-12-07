@@ -40,13 +40,25 @@ public abstract class DefaultChunkRendererMixin {
             com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.begin("terrain_translucent");
         }
         FrameUniforms.update(AtmosClient.frame());
+        if (!pass.isReverseOrder()) {
+            // 0.11.8: GPU time of the opaque passes (terrain snippets such as Lumis's occupancy walk shade here). One
+            // section per pass kind, as GpuTimers keeps one measurement per section per frame.
+            com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.begin(atmos$opaqueSection(pass));
+        }
     }
 
     @Inject(method = "render", at = @At("RETURN"))
     private void atmos$afterPass(ChunkRenderMatrices matrices, CommandList commandList, ChunkRenderListIterable renderLists,
                                  TerrainRenderPass pass, CameraTransform camera, CallbackInfo ci) {
-        if (pass.isReverseOrder() && ShaderPatcher.isPatching()) {
-            com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.end("terrain_translucent");
+        if (!ShaderPatcher.isPatching()) {
+            return;
         }
+        com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.end(pass.isReverseOrder() ? "terrain_translucent" : atmos$opaqueSection(pass));
+    }
+
+    /** The same split as the pass defines ({@code ChunkShaderOptionsMixin}): cutout passes discard fragments. */
+    @org.spongepowered.asm.mixin.Unique
+    private static String atmos$opaqueSection(TerrainRenderPass pass) {
+        return pass.supportsFragmentDiscard() ? "terrain_cutout" : "terrain_solid";
     }
 }

@@ -8,6 +8,7 @@ import org.lwjgl.opengl.GL45C;
 import org.lwjgl.opengl.GLCapabilities;
 
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 
 /**
@@ -130,6 +131,30 @@ public final class AtmosGl {
     /** {@code glTexSubImage2D} into {@code texture}, like {@link #texSubImage3D}. */
     public static void texSubImage2D(int unit, int texture, int x, int y, int w, int h, int format, int type,
                                      ShortBuffer pixels) {
+        if (dsa()) {
+            if (arb) {
+                org.lwjgl.opengl.ARBDirectStateAccess.glTextureSubImage2D(texture, 0, x, y, w, h, format, type, pixels);
+            } else {
+                GL45C.glTextureSubImage2D(texture, 0, x, y, w, h, format, type, pixels);
+            }
+            return;
+        }
+        int previousUnit = getInteger(GL13C.GL_ACTIVE_TEXTURE);
+        GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
+        int previous = getInteger(GL11C.GL_TEXTURE_BINDING_2D);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+        GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, x, y, w, h, format, type, pixels);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
+        GL13C.glActiveTexture(previousUnit);
+    }
+
+    /**
+     * {@code glTexSubImage2D} into {@code texture}, like {@link #texSubImage3D} (float source, 0.11.7). The upload reads
+     * {@code w * h} texels from the buffer's position, so a caller can upload a run of rows by positioning (or slicing)
+     * the buffer at the run's first row.
+     */
+    public static void texSubImage2D(int unit, int texture, int x, int y, int w, int h, int format, int type,
+                                     FloatBuffer pixels) {
         if (dsa()) {
             if (arb) {
                 org.lwjgl.opengl.ARBDirectStateAccess.glTextureSubImage2D(texture, 0, x, y, w, h, format, type, pixels);

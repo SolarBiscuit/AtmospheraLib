@@ -72,7 +72,7 @@ The figures below are the project's own measurements, taken with the in-repo sce
 | 0.7.x | Sky | Cloud, sky and Distant Horizons contracts, cloud shadows, the `SKY` stage and sky colour |
 | 0.8.x | Reload and sky view | `/atmosphera reload` and the reload key, the sky-view map for water and terrain, lightning flash for other mods, Atmospherics in the overlap list |
 | 0.9.x | Common side and options | Server-safe clock, wind and Weather service; settings screen polish (mod icons, one "defer" category, fixed page order); `SkySource.nightLight` |
-| 0.10.x (**current: 0.10.1**) | Settings | Settings in dropdown groups, also on Xenon's Reese's-style options screen; the vanilla settings screen; `SkySource.sunColor` and `atmos_SunColor` |
+| 0.10.x (last: 0.10.1) | Settings | Settings in dropdown groups, also on Xenon's Reese's-style options screen; the vanilla settings screen; `SkySource.sunColor` and `atmos_SunColor` |
 | Unscheduled | Optional | Upload ring†, Fabulous compositing†, only if measured |
 
 Dates are not promised. Each feature release is a minor version (0.X.0). Version 1.0.0 is only used when the project is declared complete.

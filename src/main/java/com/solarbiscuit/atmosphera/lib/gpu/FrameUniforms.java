@@ -52,6 +52,8 @@ public final class FrameUniforms {
     private static int buffer;
     private static int binding = -1;
     private static FloatBuffer staging;
+    /** One vec4 for {@link #rewrite} (0.11.7). */
+    private static FloatBuffer single;
     private static final float[] SCRATCH = new float[4];
     private static final WindVector WIND = new WindVector();
     private static long lastFrame = -1;
@@ -238,6 +240,45 @@ public final class FrameUniforms {
         GL31C.glBindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
     }
 
+    /**
+     * Re-runs the writer of one slot and re-uploads only that vec4 (0.11.7), for a step that changes its own state after
+     * this frame's {@link #update} (a {@code BEFORE_TRANSLUCENT} pass that scrolls a grid, for example). No other writer
+     * runs again: some count frames or pick per-frame state. Draws already issued keep the values they were given; later
+     * draws see the new one. Does nothing before the first update, for an unknown name or while the slot's feature is
+     * inactive (the slot already holds zeros). Render thread.
+     */
+    public static void rewrite(String glslName) {
+        List<Slot> slots = frozen;
+        if (slots == null || buffer == 0) {
+            return;
+        }
+        for (int i = 0; i < slots.size(); i++) {
+            Slot slot = slots.get(i);
+            if (!slot.name().equals(glslName)) {
+                continue;
+            }
+            if (slot.feature() != null && !slot.feature().isActive()) {
+                return;
+            }
+            SCRATCH[0] = SCRATCH[1] = SCRATCH[2] = SCRATCH[3] = 0f;
+            try {
+                slot.source().write(SCRATCH);
+            } catch (RuntimeException e) {
+                return;
+            }
+            if (single == null) {
+                single = MemoryUtil.memAllocFloat(4);
+            }
+            single.clear();
+            single.put(SCRATCH).flip();
+            GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
+            GL15C.glBufferSubData(GL31C.GL_UNIFORM_BUFFER, i * 16L, single);
+            GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
+            GL31C.glBindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
+            return;
+        }
+    }
+
     public static void delete() {
         if (buffer != 0) {
             GpuResources.deleteBuffer(buffer);
@@ -246,6 +287,10 @@ public final class FrameUniforms {
         if (staging != null) {
             MemoryUtil.memFree(staging);
             staging = null;
+        }
+        if (single != null) {
+            MemoryUtil.memFree(single);
+            single = null;
         }
         lastFrame = -1;
     }
