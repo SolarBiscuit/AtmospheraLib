@@ -50,7 +50,8 @@ public final class FrameUniforms {
     private static List<Slot> frozen;
 
     private static int buffer;
-    private static int binding = -1;
+    private static volatile int binding = -1;
+    private static volatile boolean warnedOffThread;
     private static FloatBuffer staging;
     /** One vec4 for {@link #rewrite} (0.11.7). */
     private static FloatBuffer single;
@@ -111,6 +112,8 @@ public final class FrameUniforms {
                 source.write(out);
             }
         });
+        lib("atmos_LodTerrain", "LOD terrain field (0.12.1): xy uploaded window centre corner minus camera (blocks), z centre texel (x & 255) + 256 * (z & 255), w 1 while live (world.LodTerrain)",
+                com.solarbiscuit.atmosphera.lib.world.LodTerrain::writeSlot);
     }
 
     /** Writer of the {@code atmos_Lod} slot (compat.voxy.VoxyBridge); null leaves it zero. */
@@ -187,12 +190,32 @@ public final class FrameUniforms {
         return out.append("};\n#ifndef ATMOS_HOUR_CYCLE\n#define ATMOS_HOUR_CYCLE 0.0017453293\n#endif\n").toString();
     }
 
-    /** Binding point the AtmosFrame block of every patched program is attached to. Render thread. */
+    /**
+     * Binding point the AtmosFrame block of every patched program is attached to. Render thread; read once (primed
+     * when the NeoVoxy extension registers, see {@code NativeVoxyBackend}).
+     * <p>
+     * 0.13.10: never a GL call off the render thread. LWJGL aborts the whole process for a GL call on a thread without a
+     * context (no crash report, no hs_err): NeoVoxy 1.45.1/1.45.2 read the extension's {@code glslCommon} on its model
+     * bake thread on join, before any world frame had read this value. Off the render thread an unread value answers
+     * 35 (the GL 4.x minimum of GL_MAX_UNIFORM_BUFFER_BINDINGS, 36, minus 1) and is not stored.
+     */
     public static int binding() {
-        if (binding < 0) {
-            binding = Math.max(0, GL11C.glGetInteger(GL31C.GL_MAX_UNIFORM_BUFFER_BINDINGS) - 1);
+        int b = binding;
+        if (b >= 0) {
+            return b;
         }
-        return binding;
+        if (!RenderSystem.isOnRenderThread()) {
+            if (!warnedOffThread) {
+                warnedOffThread = true;
+                com.solarbiscuit.atmosphera.lib.AtmospheraLib.LOGGER.warn(
+                        "AtmosFrame binding asked off the render thread ({}) before it was read; answering 35 without GL",
+                        Thread.currentThread().getName());
+            }
+            return 35;
+        }
+        b = Math.max(0, GL11C.glGetInteger(GL31C.GL_MAX_UNIFORM_BUFFER_BINDINGS) - 1);
+        binding = b;
+        return b;
     }
 
     /** Remembers the terrain projection (needed by atmos_linearDepth). Called per terrain pass. */

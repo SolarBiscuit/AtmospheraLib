@@ -5,4 +5,7 @@ public class DhApiCancelableEventParam<T> extends DhApiEventParam<T> {
     public DhApiCancelableEventParam(T value) {
         super(value);
     }
+
+    public void cancelEvent() {
+    }
 }

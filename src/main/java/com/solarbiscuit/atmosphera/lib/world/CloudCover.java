@@ -99,15 +99,35 @@ public final class CloudCover {
 
     private static final float[] SHADOW = new float[4];
 
+    /** Why the last frame's shadow slot was not published, null while it is (0.13.2, for the status line). */
+    private static volatile String shadowState = "not written yet";
+
     /** atmos_CloudShadow (0.7.1): xy map centre minus camera, z 1 / map size, w 1 while a map is published. */
     public static void writeShadowSlot(float[] out) {
-        if (!active() || provider.shadowTexture() == 0 || !provider.shadowParams(SHADOW) || SHADOW[2] <= 0f) {
+        if (!active()) {
+            shadowState = "not published (no active cloud provider)";
             return;
         }
+        if (provider.shadowTexture() == 0) {
+            shadowState = "not published (provider has no current map)";
+            return;
+        }
+        if (!provider.shadowParams(SHADOW) || SHADOW[2] <= 0f) {
+            shadowState = "not published (no map placement)";
+            return;
+        }
+        shadowState = null;
         out[0] = SHADOW[0];
         out[1] = SHADOW[1];
         out[2] = 1f / SHADOW[2];
         out[3] = 1f;
+    }
+
+    /** For the status line: the cloud shadow slot as last written. */
+    public static String describeShadow() {
+        String state = shadowState;
+        return state != null ? state
+                : String.format(java.util.Locale.ROOT, "published (%.0f blocks, plane y %.0f)", SHADOW[2], SHADOW[3]);
     }
 
     /** atmos_CloudShadow2 (0.7.1): x reference plane height, y camera height. Written after the first slot. */

@@ -21,6 +21,8 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
     private static final int REQUIRE_SECTION_EMITTERS = 4;
     /** API 4: column tops per built LOD section. */
     private static final int REQUIRE_SECTION_COLUMNS = 16;
+    /** API 5: this extension shades LOD water (NeoVoxy keeps vanilla water in the hand-over band only then). */
+    private static final int REQUIRE_SHADES_WATER = 32;
 
     private final Class<?> api;
     //Material-only mode (text-patch backend on a NeoVoxy build): fills BlockModel._pad[0], adds no GLSL
@@ -29,6 +31,8 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
     private final java.lang.invoke.MethodHandle fadeStart;
     private final java.lang.invoke.MethodHandle fadeEnd;
     private final java.lang.invoke.MethodHandle vanillaDistance;
+    /** API 5: {@code lodFarDistance()}, or null on an older NeoVoxy. */
+    private final java.lang.invoke.MethodHandle farDistance;
     private final Method shaderRebuild;
 
     private NativeVoxyBackend(Class<?> api) throws ReflectiveOperationException {
@@ -36,6 +40,13 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
         this.fadeStart = floatGetter(api.getMethod("boundaryFadeStart"));
         this.fadeEnd = floatGetter(api.getMethod("boundaryFadeEnd"));
         this.vanillaDistance = floatGetter(api.getMethod("vanillaRenderDistanceBlocks"));
+        java.lang.invoke.MethodHandle far = null;
+        try {
+            far = floatGetter(api.getMethod("lodFarDistance"));
+        } catch (NoSuchMethodException e) {
+            // NeoVoxy before 1.45.0 (API 4)
+        }
+        this.farDistance = far;
         this.shaderRebuild = api.getMethod("requestShaderRebuild", String.class);
     }
 
@@ -56,6 +67,10 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
         VoxyBridge.apiVersion = version;
         NativeVoxyBackend backend = new NativeVoxyBackend(api);
         Object proxy = Proxy.newProxyInstance(extension.getClassLoader(), new Class<?>[]{extension}, backend::invoke);
+        // 0.13.10: read the AtmosFrame binding now, on the render thread, so glslCommon never needs GL later
+        if (com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread()) {
+            com.solarbiscuit.atmosphera.lib.gpu.FrameUniforms.binding();
+        }
         api.getMethod("register", extension).invoke(null, proxy);
         return backend;
     }
@@ -115,7 +130,8 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
                 return (VoxyBridge.needsOpaqueDepth() ? REQUIRE_OPAQUE_DEPTH : 0)
                         | (VoxyBridge.needsUnmergedFoliage() ? REQUIRE_UNMERGED_FOLIAGE : 0)
                         | (VoxyBridge.needsSectionEmitters() ? REQUIRE_SECTION_EMITTERS : 0)
-                        | (VoxyBridge.needsSectionColumns() ? REQUIRE_SECTION_COLUMNS : 0);
+                        | (VoxyBridge.needsSectionColumns() ? REQUIRE_SECTION_COLUMNS : 0)
+                        | (VoxyBridge.shadesWater() ? REQUIRE_SHADES_WATER : 0);
             case "emitterWordFor":
                 return this.materialOnly ? 0 : VoxyBridge.emitterWordFor((BlockState) args[0]);
             case "sectionEmitters":
@@ -138,7 +154,29 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
                 }
                 return null;
             case "beforeLodDraw":
-                VoxyBridge.beforeLodDraw();
+                VoxyBridge.beforeLodDraw(args != null && args.length > 0 && Boolean.TRUE.equals(args[0]));
+                return null;
+            // API 5 (NeoVoxy 1.45.0); an API 4 NeoVoxy never calls these
+            case "targetApi":
+                return 5;
+            case "animationRefreshHz":
+                // 0.13.7: the text-patch proxy too. animating() is the lib's on both paths, and 0 means "every frame"
+                // to NeoVoxy, so material-only used to turn the still-camera LOD image reuse off while anything animated
+                return VoxyBridge.animationRefreshHz();
+            case "afterLodDraw":
+                if (!this.materialOnly) {
+                    VoxyBridge.afterLodDraw(args != null && args.length > 0 && Boolean.TRUE.equals(args[0]));
+                }
+                return null;
+            case "beforeComposite":
+                if (!this.materialOnly) {
+                    VoxyBridge.beforeComposite();
+                }
+                return null;
+            case "afterComposite":
+                if (!this.materialOnly) {
+                    VoxyBridge.afterComposite();
+                }
                 return null;
             case "animating":
                 return VoxyBridge.animating();
@@ -183,6 +221,11 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
     @Override
     public float vanillaDistance() {
         return call(this.vanillaDistance);
+    }
+
+    @Override
+    public float farDistance() {
+        return this.farDistance == null ? 0f : call(this.farDistance);
     }
 
     /** A ()float handle for a public static getter; falls back to reflection if the handle cannot be made. */

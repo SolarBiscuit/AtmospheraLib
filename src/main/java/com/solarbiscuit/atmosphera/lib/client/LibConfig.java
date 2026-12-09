@@ -14,6 +14,12 @@ public final class LibConfig {
     public static AtmosOption<Boolean> dumpShaders;
     public static AtmosOption<Boolean> debugLine;
     public static AtmosOption<com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.Mode> voxyBackend;
+    /** 0.12.0: Distant Horizons support (AUTO/OFF, restart). */
+    public static AtmosOption<com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.Mode> dhSupport;
+    /** 0.12.0: the LOD surface pass over DH's colour. 0.13.0: unused by the family (the DH terrain program replaces it). */
+    public static AtmosOption<Boolean> dhSurfacePass;
+    /** 0.13.0: the family's LOD shading inside Distant Horizons' terrain program (compat.dh.DhTerrainProgram). */
+    public static AtmosOption<Boolean> dhTerrainProgram;
     public static AtmosConfig.FeatureSwitch debugLeaf;
     public static AtmosConfig.FeatureSwitch debugWater;
     public static AtmosConfig.FeatureSwitch debugLight;
@@ -35,6 +41,19 @@ public final class LibConfig {
                 "How Torrente water and Gale sway reach Voxy's distant LOD terrain, so it matches the terrain nearby. "
                         + "AUTO: NeoVoxy's extension API, else patching Voxy's LOD shaders directly. NATIVE / TEXT_PATCH: only that one. "
                         + "OFF: LODs keep Voxy's own look. Restart the game to apply.");
+        dhSupport = config.choice("dh_support", com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.Mode.AUTO, ChangeTier.LIVE,
+                "Distant Horizons support",
+                "AUTO: when Distant Horizons is installed, Atmosphera's clouds, haze and shafts stop at its LOD terrain, "
+                        + "the Atmosphera mods shade it, and a mod that owns the LOD fog replaces DH's fog. "
+                        + "OFF: DH is left alone. Restart the game to apply.");
+        dhTerrainProgram = config.toggle("dh_terrain_program", true, ChangeTier.LIVE, "Shading on Distant Horizons LODs",
+                "The Atmosphera mods' LOD shading (Lumis sunlight and shadows, Torrente water, Gale canopy, Atmosphera "
+                        + "cloud shadows; each keeps its own switch) runs inside Distant Horizons' terrain shader, as on "
+                        + "NeoVoxy. Off: DH's LODs keep DH's own look. Never with a shaderpack.");
+        dhSurfacePass = config.toggle("dh_surface_pass", true, ChangeTier.LIVE, "Distant Horizons surface pass",
+                "Older way to shade Distant Horizons' LOD terrain: one pass over DH's colour before DH draws it, for "
+                        + "add-ons that register LOD surface snippets. The Atmosphera mods use the DH terrain shader "
+                        + "instead (dh_terrain_program). Runs only without a shaderpack.");
         if (DEBUG_FEATURES) {
             config.section("debug", "Developer test features (only present with debug_features=true in atmospheralib-dev.properties or -Datmospheralib.debugFeatures=true).");
             debugLeaf = config.featureSwitch("leaf_wave", false, "Debug: leaf wave + tint",

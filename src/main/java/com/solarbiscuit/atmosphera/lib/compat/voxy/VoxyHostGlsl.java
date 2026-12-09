@@ -62,11 +62,23 @@ public final class VoxyHostGlsl {
      * frame (LodShaderExtensions.hasFragment from its pipeline's finish), and assembling it each time was about 10 MB a
      * second of garbage, most of the family's steady-state allocation with NeoVoxy installed.
      */
+    /**
+     * 0.12.0: some feature registered LOD terrain snippets at all (whether active or not). Without any, the extension is
+     * registered only for the LOD fog chain, and its vertex and fragment text is blank, so NeoVoxy compiles no extension
+     * code into the terrain shaders (and needs no AMD keep-alive line).
+     */
+    public static boolean hasLodShading() {
+        return ShaderSnippets.any(f -> true, ShaderHook.LOD_VERTEX, ShaderHook.LOD_FRAGMENT);
+    }
+
     private static volatile String fullVertex;
     private static volatile String fullFragment;
 
     /** Statements for {@code voxyExt_vertex}; only the keep-alive line while no active feature has an LOD vertex snippet. */
     public static String vertex() {
+        if (!hasLodShading()) {
+            return ""; // 0.12.0: fog-only use (LodFogChain): nothing compiled into the LOD terrain shaders
+        }
         if (!ShaderSnippets.any(AtmosFeature::isActive, ShaderHook.LOD_VERTEX)) {
             return KEEP_VERTEX;
         }
@@ -85,6 +97,9 @@ public final class VoxyHostGlsl {
 
     /** Statements for {@code voxyExt_fragment}; only the keep-alive line while no active feature has an LOD fragment snippet. */
     public static String fragment() {
+        if (!hasLodShading()) {
+            return "";
+        }
         if (!ShaderSnippets.any(AtmosFeature::isActive, ShaderHook.LOD_FRAGMENT)) {
             return KEEP_FRAGMENT;
         }

@@ -75,6 +75,8 @@ public final class AtmosClient {
         // texture until the next world rendered; the synced weather of a dimension nobody publishes for any more
         // stayed in use on the way back (the server sends the new dimension's state after this, when it has one).
         com.solarbiscuit.atmosphera.lib.world.Weather.clearSynced();
+        // 0.11.9: the server's cloud field of the level being left (the next level's arrives with its first keyframe).
+        com.solarbiscuit.atmosphera.lib.world.CloudField.clearSynced();
         // At shutdown the library has freed the texture already; the delete is then skipped quietly.
         com.solarbiscuit.atmosphera.lib.world.ColumnField.release();
         for (Runnable listener : LEAVE_LEVEL) {
@@ -238,6 +240,8 @@ public final class AtmosClient {
         com.solarbiscuit.atmosphera.lib.gpu.AtmosGl.newFrame();
         com.solarbiscuit.atmosphera.lib.gpu.TerrainSamplers.resolve();
         com.solarbiscuit.atmosphera.lib.world.ColumnField.frame(frame);
+        // 0.12.1: the shared LOD terrain field follows the camera here (before the frame block reads its slot)
+        com.solarbiscuit.atmosphera.lib.world.LodTerrain.frame();
         if (com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.isActive()) {
             //Voxy draws its LODs with the AtmosFrame block too, also in frames where no Xenon program was patched
             FrameUniforms.update(frame);

@@ -18,6 +18,7 @@ final class DhRenderListener extends DhApiBeforeRenderEvent {
         }
         DhBridge.near = param.nearClipPlane;
         DhBridge.far = param.farClipPlane;
+        DhBridge.levelWrapper = param.clientLevelWrapper;
         DhBridge.lastRenderFrame = AtmosClient.frame();
     }
 }

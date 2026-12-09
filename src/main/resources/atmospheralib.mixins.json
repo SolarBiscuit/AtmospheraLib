@@ -6,6 +6,8 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "atmospheralib.refmap.json",
   "client": [
+    "dh.DhShaderLoadMixin",
+    "dh.DhTerrainPassMixin",
     "minecraft.ClientLevelMixin",
     "minecraft.GameRendererMixin",
     "minecraft.LevelRendererMixin",

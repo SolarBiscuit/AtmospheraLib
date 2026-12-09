@@ -35,7 +35,7 @@ import java.util.function.IntSupplier;
  */
 public final class SkyView {
     /** Texture unit of the map in Voxy LOD programs (cloud shadows use 10, Lumis 13-15, NeoVoxy 0-7). */
-    public static final int LOD_UNIT = 11;
+    public static final int LOD_UNIT = com.solarbiscuit.atmosphera.lib.compat.lod.LodUnits.SKY_VIEW;//11
 
     private static volatile IntSupplier provider;
     private static volatile AtmosFeature owner;
@@ -102,6 +102,9 @@ public final class SkyView {
                 SkyView::texture);
         ShaderSnippets.register(feature, ShaderHook.FRAG_DECL, ShaderSnippets.PASS_ALL, -85, GLSL);
         ShaderSnippets.register(feature, ShaderHook.LOD_DECL, ShaderSnippets.PASS_ALL, -85, LOD_GLSL);
+        // 0.12.0: the DH LOD surface pass (GLSL 3.30, sampler unit set by the pass)
+        ShaderSnippets.register(feature, ShaderHook.LOD_SURFACE_DECL, ShaderSnippets.PASS_ALL, -85, GLSL);
+        com.solarbiscuit.atmosphera.lib.compat.dh.DhSurfacePass.addSampler("atmos_SkyViewMap", SkyView::texture);
         VoxyBridge.addBeforeLodDraw(() -> {
             if (feature.isActive()) {
                 AtmosGl.bindTextureUnit(LOD_UNIT, GL11C.GL_TEXTURE_2D, texture());
@@ -137,9 +140,8 @@ public final class SkyView {
             """ + BODY;
 
     /** Voxy LOD programs (GLSL 4.60): the sampler on {@link #LOD_UNIT}. */
-    static final String LOD_GLSL = """
-            #ifndef ATMOS_SKY_VIEW_DECL
-            #define ATMOS_SKY_VIEW_DECL
-            layout(binding = 11) uniform sampler2D atmos_SkyViewMap;
-            """ + BODY;
+    static final String LOD_GLSL = "#ifndef ATMOS_SKY_VIEW_DECL\n"
+            + "#define ATMOS_SKY_VIEW_DECL\n"
+            + "layout(binding = " + LOD_UNIT + ") uniform sampler2D atmos_SkyViewMap;\n"
+            + BODY;
 }

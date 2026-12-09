@@ -30,6 +30,11 @@ public final class Wind {
         provider.global(level, partialTick, out);
     }
 
+    /** 0.11.9: the global wind at a world-clock time; see {@link WindProvider#globalAt}. */
+    public static void globalAt(Level level, double seconds, WindVector out) {
+        provider.globalAt(level, seconds, out);
+    }
+
     public static void sample(Level level, double x, double y, double z, float partialTick, WindVector out) {
         provider.sample(level, x, y, z, partialTick, out);
     }
@@ -43,7 +48,15 @@ public final class Wind {
 
         @Override
         public void global(Level level, float partialTick, WindVector out) {
-            double t = AtmosClock.worldSeconds(level, partialTick);
+            at(level, AtmosClock.worldSeconds(level, partialTick), partialTick, out);
+        }
+
+        @Override
+        public void globalAt(Level level, double seconds, WindVector out) {
+            at(level, seconds, 1f, out);
+        }
+
+        private static void at(Level level, double t, float partialTick, WindVector out) {
             double base = (level.dimension().location().hashCode() & 0xFFFF) / 65536.0 * Math.PI * 2.0;
             double angle = base + 0.6 * Math.sin(t / 600.0) + 0.3 * Math.sin(t / 233.0 + 1.7);
             float rain = level.getRainLevel(partialTick);

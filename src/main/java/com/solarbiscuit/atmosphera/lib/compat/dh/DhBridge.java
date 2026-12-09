@@ -1,46 +1,70 @@
 package com.solarbiscuit.atmosphera.lib.compat.dh;
 
 import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
+import com.solarbiscuit.atmosphera.lib.client.LibConfig;
 import com.solarbiscuit.atmosphera.lib.compat.AtmosCompat;
-
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Distant Horizons' LOD depth for post passes (0.7.0). DH draws its LODs with a depth texture and a projection of its
- * own (other near and far planes), so a pass that must stop at distant terrain (Atmosphera clouds, later Lumis) reads that
- * texture next to the main depth. Everything is reached by reflection, except {@link DhRenderListener}, which is
- * compiled against stand-ins of two DH API classes ({@code src/stubs}) and loaded only when DH is installed.
- * <p>
- * Frame slot {@code atmos_Dh}: x near plane, y far plane (blocks), z 1 while DH drew LODs this frame or the last one,
- * w unused. Post programs include {@link #GLSL}, bind {@link #depthTexture()} to a unit of their own and set the
- * sampler {@code atmos_DhDepth}.
- * <p>
- * <b>Unverified in game</b> until a Distant Horizons test instance runs (checked only against the DH 3.2.0 API, API
- * major version 7).
+ * Distant Horizons for the Atmosphera mods (0.7.0 depth; 0.12.0 events, fog and the surface pass). DH draws its LODs
+ * into a colour and a depth texture of its own, with its own projection (other near and far planes), then composites
+ * them into the frame. Everything is reached by reflection, except the listeners ({@link DhRenderListener},
+ * {@link DhEventListeners}), which are compiled against stand-ins of DH API classes ({@code src/stubs}) and loaded
+ * only when DH is installed.
+ * <ul>
+ *   <li><b>Depth</b> for post passes that must stop at distant terrain (Atmosphera clouds and haze, Lumis shafts):
+ *       {@link #depthTexture}, {@link #GLSL}. Frame slot {@code atmos_Dh}: x near plane, y far plane (blocks), z 1
+ *       while DH drew LODs this frame or the last one.</li>
+ *   <li><b>Textures</b> (0.12.0): the ids are re-read when DH recreates its textures
+ *       ({@code DhApiColorDepthTextureCreatedEvent}) or unloads a level, not polled every 60 frames (still the
+ *       fallback when the event cannot be bound).</li>
+ *   <li><b>Fog</b> (0.12.0): while a {@link com.solarbiscuit.atmosphera.lib.compat.lod.LodFogChain} provider owns the
+ *       LOD fog (Atmosphera's haze), DH's own fog is cancelled ({@code DhApiBeforeFogRenderEvent}), so the LODs are not
+ *       fogged twice.</li>
+ *   <li><b>Surface pass</b> (0.12.0): {@link DhSurfacePass} runs on {@code DhApiBeforeApplyShaderRenderEvent}, after
+ *       DH drew and fogged its LODs and before it composites them.</li>
+ * </ul>
+ * Checked against the DH 3.2.0 API (API major version 7). Off with {@code dh_support = OFF}.
  */
 public final class DhBridge {
+    public enum Mode { AUTO, OFF }
+
     private static boolean initialised;
     private static boolean available;
     private static Object renderProxy;
     private static Method depthTextureMethod;
+    private static Method colourTextureMethod;
     private static Field resultSuccess;
     private static Field resultPayload;
     private static int depthTexture;
+    private static int colourTexture;
     private static int refreshCountdown;
     private static int lastWidth;
     private static int lastHeight;
+    /** 0.12.0: true while the texture-created event is bound (no periodic re-read needed). */
+    private static boolean texturesByEvent;
+    private static volatile boolean texturesDirty = true;
     private static String status = "not installed";
+    private static final List<String> BOUND = new ArrayList<>();
 
     static volatile float near;
     static volatile float far;
     /** 0.11.1: far in the past without overflow ({@code frame - Long.MIN_VALUE} wrapped negative: "rendering"). */
     static volatile long lastRenderFrame = -1_000_000L;
+    /** 0.12.0: fog cancels counted for the status line. */
+    static volatile long fogCancels;
+    /** 0.13.0: DH's client level wrapper of the last frame it drew (an {@code IDhApiLevelWrapper}). */
+    static volatile Object levelWrapper;
+    private static volatile Object terrainRepo;
+    private static boolean terrainRepoLooked;
 
     private DhBridge() {
     }
 
-    /** Client setup: binds the render listener when DH is installed. Safe to call more than once. */
+    /** Client setup: binds the listeners when DH is installed. Safe to call more than once. */
     public static synchronized void init() {
         if (initialised) {
             return;
@@ -49,11 +73,14 @@ public final class DhBridge {
         if (!AtmosCompat.isLoaded("distanthorizons")) {
             return;
         }
+        if (LibConfig.dhSupport != null && LibConfig.dhSupport.get() == Mode.OFF) {
+            status = "off (dh_support = OFF)";
+            return;
+        }
         try {
             Class<?> api = Class.forName("com.seibel.distanthorizons.api.DhApi");
             int major = (int) api.getMethod("getApiMajorVersion").invoke(null);
             Object events = api.getField("events").get(null);
-            Class<?> eventClass = Class.forName("com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeRenderEvent");
             Method bind = null;
             for (Method m : events.getClass().getMethods()) {
                 if (m.getName().equals("bind") && m.getParameterCount() == 2) {
@@ -64,14 +91,74 @@ public final class DhBridge {
             if (bind == null) {
                 throw new NoSuchMethodException("IDhApiEventInjector.bind");
             }
-            bind.invoke(events, eventClass, new DhRenderListener());
+            String abstractEvents = "com.seibel.distanthorizons.api.methods.events.abstractEvents.";
+            // The render listener is required; the 0.12.0 ones are optional (an older DH may lack one).
+            bind.invoke(events, Class.forName(abstractEvents + "DhApiBeforeRenderEvent"), new DhRenderListener());
+            BOUND.add("render");
             available = true;
-            status = "API " + major + ", render listener bound (unverified in game)";
-            AtmospheraLib.LOGGER.info("[Atmosphera] Distant Horizons API {}: LOD depth available to post passes", major);
+            if (tryBind(bind, events, abstractEvents + "DhApiColorDepthTextureCreatedEvent",
+                    "textures", DhEventListeners::textures)) {
+                texturesByEvent = true;
+            }
+            tryBind(bind, events, abstractEvents + "DhApiLevelUnloadEvent", "level unload", DhEventListeners::levelUnload);
+            tryBind(bind, events, abstractEvents + "DhApiBeforeFogRenderEvent", "fog", DhEventListeners::fog);
+            tryBind(bind, events, abstractEvents + "DhApiBeforeGenericObjectRenderEvent", "clouds",
+                    DhEventListeners::clouds);
+            tryBind(bind, events, abstractEvents + "DhApiBeforeApplyShaderRenderEvent", "surface pass",
+                    DhEventListeners::surface);
+            bindTerrainProgram(api);
+            if (BOUND.contains("surface pass")) {
+                net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(DhSurfacePass::captureMatrices);
+                com.solarbiscuit.atmosphera.lib.options.AtmosReload.register("atmospheralib:dh_surface", DhSurfacePass::release);
+            }
+            status = "API " + major + ", events: " + String.join(", ", BOUND);
+            AtmospheraLib.LOGGER.info("[Atmosphera] Distant Horizons API {}: bound {}", major, String.join(", ", BOUND));
         } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
             status = "API not usable: " + e;
             AtmospheraLib.LOGGER.warn("[Atmosphera] Distant Horizons is installed but its API could not be used ({}); "
                     + "clouds and shafts will not stop at DH terrain", e.toString());
+        }
+    }
+
+    /**
+     * 0.13.0: binds {@link DhTerrainProgram} as DH's terrain shader-program override ({@code DhApi.overrides}). Always
+     * bound when DH is there; it decides each frame whether DH draws with it. An older DH without the override API
+     * keeps its own program.
+     */
+    private static void bindTerrainProgram(Class<?> api) {
+        try {
+            Object overrides = api.getField("overrides").get(null);
+            Method bind = null;
+            for (Method m : overrides.getClass().getMethods()) {
+                if (m.getName().equals("bind") && m.getParameterCount() == 2) {
+                    bind = m;
+                    break;
+                }
+            }
+            if (bind == null) {
+                throw new NoSuchMethodException("IOverrideInjector.bind");
+            }
+            Class<?> program = Class.forName("com.seibel.distanthorizons.api.interfaces.override.rendering.IDhApiShaderProgram");
+            bind.invoke(overrides, program, DhTerrainProgram.create());
+            BOUND.add("terrain program");
+            if (!com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.isActive()) {
+                com.solarbiscuit.atmosphera.lib.gpu.FrameUniforms.setLodSource(DhTerrainProgram::writeLod);
+            }
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            AtmospheraLib.LOGGER.info("[Atmosphera] Distant Horizons terrain program not bound ({}); DH LODs keep DH's look",
+                    e.toString());
+        }
+    }
+
+    private static boolean tryBind(Method bind, Object events, String eventClass, String name,
+                                   java.util.function.Supplier<Object> listener) {
+        try {
+            bind.invoke(events, Class.forName(eventClass), listener.get());
+            BOUND.add(name);
+            return true;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            AtmospheraLib.LOGGER.info("[Atmosphera] Distant Horizons event {} not bound ({})", name, e.toString());
+            return false;
         }
     }
 
@@ -81,32 +168,58 @@ public final class DhBridge {
     }
 
     /**
-     * DH's depth texture (window depth, 1 = no LOD), or 0 while DH does not render. The id is re-read after a window
-     * resize and about once a second otherwise. Render thread.
+     * DH's depth texture (window depth, 1 = no LOD), or 0 while DH does not render. Render thread.
      */
     public static int depthTexture(long frame) {
         if (!rendering(frame)) {
             return 0;
         }
+        refreshTextures();
+        return depthTexture;
+    }
+
+    /** 0.12.0: DH's LOD colour texture (before DH composites it), or 0 while DH does not render. Render thread. */
+    public static int colourTexture(long frame) {
+        if (!rendering(frame)) {
+            return 0;
+        }
+        refreshTextures();
+        return colourTexture;
+    }
+
+    private static void refreshTextures() {
         var target = net.minecraft.client.Minecraft.getInstance().getMainRenderTarget();
         if (target.width != lastWidth || target.height != lastHeight) {
             lastWidth = target.width;
             lastHeight = target.height;
-            refreshCountdown = 0; // DH recreates its textures on resize, often with new ids
+            texturesDirty = true; // DH recreates its textures on resize, often with new ids
         }
-        if (--refreshCountdown <= 0 || depthTexture == 0) {
+        if (!texturesByEvent && --refreshCountdown <= 0) {
             refreshCountdown = 60;
-            depthTexture = queryDepthTexture();
+            texturesDirty = true;
         }
-        return depthTexture;
+        if (texturesDirty || depthTexture == 0) {
+            texturesDirty = false;
+            depthTexture = queryTexture(true);
+            colourTexture = queryTexture(false);
+        }
     }
 
-    /** Forces the depth texture id to be re-read next frame (call on resize). */
+    /** Forces the texture ids to be re-read next frame (resize, DH's texture event, level unload). */
     public static void invalidate() {
+        texturesDirty = true;
         refreshCountdown = 0;
     }
 
-    private static int queryDepthTexture() {
+    /** Level unload (DH's event): forget the frame state too. */
+    static void levelUnloaded() {
+        invalidate();
+        levelWrapper = null;
+        lastRenderFrame = -1_000_000L;
+        DhSurfacePass.forget();
+    }
+
+    private static int queryTexture(boolean depth) {
         try {
             if (renderProxy == null) {
                 Class<?> delayed = Class.forName("com.seibel.distanthorizons.api.DhApi$Delayed");
@@ -114,10 +227,19 @@ public final class DhBridge {
                 if (renderProxy == null) {
                     return 0;
                 }
-                depthTextureMethod = Class.forName("com.seibel.distanthorizons.api.interfaces.render.IDhApiRenderProxy")
-                        .getMethod("getDhDepthTextureId");
+                Class<?> proxy = Class.forName("com.seibel.distanthorizons.api.interfaces.render.IDhApiRenderProxy");
+                depthTextureMethod = proxy.getMethod("getDhDepthTextureId");
+                try {
+                    colourTextureMethod = proxy.getMethod("getDhColorTextureId");
+                } catch (NoSuchMethodException e) {
+                    colourTextureMethod = null;
+                }
             }
-            Object result = depthTextureMethod.invoke(renderProxy);
+            Method method = depth ? depthTextureMethod : colourTextureMethod;
+            if (method == null) {
+                return 0;
+            }
+            Object result = method.invoke(renderProxy);
             if (resultSuccess == null) {
                 resultSuccess = result.getClass().getField("success");
                 resultPayload = result.getClass().getField("payload");
@@ -130,8 +252,8 @@ public final class DhBridge {
         } catch (ReflectiveOperationException | RuntimeException e) {
             if (available) {
                 available = false;
-                status = "depth texture not readable: " + e;
-                AtmospheraLib.LOGGER.warn("[Atmosphera] Distant Horizons depth texture not readable ({}); DH depth off", e.toString());
+                status = "textures not readable: " + e;
+                AtmospheraLib.LOGGER.warn("[Atmosphera] Distant Horizons textures not readable ({}); DH support off", e.toString());
             }
             return 0;
         }
@@ -147,9 +269,54 @@ public final class DhBridge {
         out[2] = 1f;
     }
 
+    /** 0.13.0: DH's client level wrapper of the last frame it drew, or null. */
+    static Object levelWrapper() {
+        return available ? levelWrapper : null;
+    }
+
+    /**
+     * 0.13.0: DH's terrain repository ({@code DhApi.Delayed.terrainRepo}), or null without DH or before DH set it up.
+     * Typed by the caller ({@link DhTerrainFeed}), so this class stays loadable without DH.
+     */
+    @SuppressWarnings("unchecked")
+    static <T> T terrainRepo() {
+        if (!available) {
+            return null;
+        }
+        Object repo = terrainRepo;
+        if (repo == null) {
+            try {
+                repo = Class.forName("com.seibel.distanthorizons.api.DhApi$Delayed").getField("terrainRepo").get(null);
+                terrainRepo = repo;
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+                if (!terrainRepoLooked) {
+                    terrainRepoLooked = true;
+                    AtmospheraLib.LOGGER.info("[Atmosphera] Distant Horizons terrain repository not reachable ({})", e.toString());
+                }
+                return null;
+            }
+        }
+        return (T) repo;
+    }
+
+    /** DH's near and far clip planes of the last frame it drew (blocks). */
+    public static float nearPlane() {
+        return near;
+    }
+
+    public static float farPlane() {
+        return far;
+    }
+
     /** One line for {@code /atmosphera status}. */
     public static String status() {
-        return status;
+        if (!available) {
+            return status;
+        }
+        return status + (fogCancels > 0 ? " | DH fog replaced" : "")
+                + (BOUND.contains("clouds") ? " | DH clouds: " + com.solarbiscuit.atmosphera.lib.compat.lod.LodHostClouds.describe() : "")
+                + (BOUND.contains("terrain program") ? " | LOD shading: " + DhTerrainProgram.status() : "")
+                + " | " + DhSurfacePass.describe();
     }
 
     /**

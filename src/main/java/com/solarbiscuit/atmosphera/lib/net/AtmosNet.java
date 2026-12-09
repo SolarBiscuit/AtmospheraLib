@@ -57,6 +57,8 @@ public final class AtmosNet {
                 WeatherMessage::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(1, SettingsMessage.class, SettingsMessage::encode, SettingsMessage::decode,
                 SettingsMessage::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        // 0.11.9: the synoptic cloud field, on its own channel (see CloudFieldNet).
+        CloudFieldNet.init();
         // A player arriving in a level gets its weather and, at login, every published server setting.
         MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer player) {
@@ -110,7 +112,7 @@ public final class AtmosNet {
      * handlers wrote on the network thread, so a packet decoded just before logout could fill the client's maps again
      * after the logout cleared them.
      */
-    private static void onMainThread(Supplier<NetworkEvent.Context> ctx, Runnable work) {
+    static void onMainThread(Supplier<NetworkEvent.Context> ctx, Runnable work) {
         NetworkEvent.Context context = ctx.get();
         net.minecraft.network.Connection connection = context.getNetworkManager();
         context.enqueueWork(() -> {

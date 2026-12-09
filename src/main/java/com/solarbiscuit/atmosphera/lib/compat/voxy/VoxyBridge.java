@@ -4,9 +4,12 @@ import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
 import com.solarbiscuit.atmosphera.lib.client.AtmosClient;
 import com.solarbiscuit.atmosphera.lib.client.LibConfig;
 import com.solarbiscuit.atmosphera.lib.compat.AtmosCompat;
+import com.solarbiscuit.atmosphera.lib.compat.lod.LodFogChain;
+import com.solarbiscuit.atmosphera.lib.compat.lod.LodUnits;
 import com.solarbiscuit.atmosphera.lib.feature.AtmosFeature;
 import com.solarbiscuit.atmosphera.lib.feature.Capability;
 import com.solarbiscuit.atmosphera.lib.gpu.FrameUniforms;
+import com.solarbiscuit.atmosphera.lib.gpu.GpuTimers;
 import com.solarbiscuit.atmosphera.lib.mesh.BlockMeshHook;
 import com.solarbiscuit.atmosphera.lib.mesh.MeshHooks;
 import com.solarbiscuit.atmosphera.lib.shader.ShaderHook;
@@ -45,6 +48,11 @@ public final class VoxyBridge {
         float fadeEnd();
 
         float vanillaDistance();
+
+        /** 0.12.0: how far LOD terrain reaches (blocks), 0 when unknown (NeoVoxy before API 5, text patch). */
+        default float farDistance() {
+            return 0f;
+        }
     }
 
     private static volatile Backend backend;
@@ -97,12 +105,8 @@ public final class VoxyBridge {
 
     private static volatile LodEmitters lodEmitters;
     private static volatile LodColumns lodColumns;
-    private static volatile LodFog lodFog;
     /** NeoVoxy's LOD extension API version (0 when there is none). */
     static volatile int apiVersion;
-    private static final java.util.List<Runnable> BEFORE_DRAW = new java.util.concurrent.CopyOnWriteArrayList<>();
-    /** 0.11.1: the same actions as an array, read per LOD draw without an iterator. */
-    private static volatile Runnable[] beforeDrawArray = new Runnable[0];
 
     public static void setLodEmitters(LodEmitters handler) {
         lodEmitters = handler;
@@ -122,20 +126,41 @@ public final class VoxyBridge {
         return apiVersion >= 4 && backend instanceof NativeVoxyBackend;
     }
 
+    /** 0.12.0: also while the shared {@link com.solarbiscuit.atmosphera.lib.world.LodTerrain} field runs. */
     static boolean needsSectionColumns() {
+        if (apiVersion < 4) {
+            return false;
+        }
         LodColumns handler = lodColumns;
-        return handler != null && apiVersion >= 4 && handler.wanted();
+        return handler != null && handler.wanted() || com.solarbiscuit.atmosphera.lib.world.LodTerrain.wanted();
     }
 
     static void sectionColumns(int lodLevel, int x, int y, int z, short[] top, short[] water) {
+        com.solarbiscuit.atmosphera.lib.world.LodTerrain.offer(lodLevel, x, y, z, top, water);
         LodColumns handler = lodColumns;
         if (handler != null) {
             handler.sectionColumns(lodLevel, x, y, z, top, water);
         }
     }
 
+    /**
+     * The 0.11 single LOD fog handler. 0.12.0: kept as the "legacy" provider of {@link LodFogChain} (vec4 0 and up of
+     * {@code voxyExt_fogData}); new code registers a {@link LodFogChain.Provider}, which can share the composite with
+     * others and own the LOD fog.
+     */
+    @Deprecated
     public static void setLodFog(LodFog handler) {
-        lodFog = handler;
+        LodFogChain.setLegacy(handler == null ? null : new LodFogChain.Legacy() {
+            @Override
+            public String glsl() {
+                return handler.glsl();
+            }
+
+            @Override
+            public void data(float[] out) {
+                handler.data(out);
+            }
+        });
     }
 
     /** NeoVoxy's LOD composite runs extension fog (API 4). */
@@ -144,15 +169,11 @@ public final class VoxyBridge {
     }
 
     static String fogGlsl() {
-        LodFog handler = lodFog;
-        return handler == null || apiVersion < 4 ? "" : handler.glsl();
+        return apiVersion < 4 ? "" : LodFogChain.glsl();
     }
 
     static void fogData(float[] out) {
-        LodFog handler = lodFog;
-        if (handler != null) {
-            handler.data(out);
-        }
+        LodFogChain.data(out);
     }
 
     static boolean needsSectionEmitters() {
@@ -172,14 +193,19 @@ public final class VoxyBridge {
         }
     }
 
-    /** Runs right before every LOD draw on the render thread (bind textures the LOD snippets sample). */
+    /**
+     * Runs right before every LOD draw on the render thread (bind textures the LOD snippets sample). 0.13.0: the same as
+     * {@link com.solarbiscuit.atmosphera.lib.compat.lod.LodDraw#add}, which also runs before Distant Horizons' LOD draws.
+     */
     public static void addBeforeLodDraw(Runnable action) {
-        BEFORE_DRAW.add(action);
-        beforeDrawArray = BEFORE_DRAW.toArray(new Runnable[0]);
+        com.solarbiscuit.atmosphera.lib.compat.lod.LodDraw.add(action);
     }
 
-    /** 0.11.4: reasons asked since the last flush (render thread), joined into one rebuild. */
-    private static final java.util.LinkedHashSet<String> PENDING_REBUILD = new java.util.LinkedHashSet<>();
+    /**
+     * 0.11.4: reasons asked since the last flush, joined into one rebuild. 0.13.11: a concurrent set, so a request made
+     * off the render thread (config or resource reload) cannot break the flush with a ConcurrentModificationException.
+     */
+    private static final java.util.Set<String> PENDING_REBUILD = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
      * Asks NeoVoxy to rebuild its LOD renderer (meshes included), for example to collect emitters again.
@@ -191,7 +217,15 @@ public final class VoxyBridge {
     public static void requestRendererRebuild(String reason) {
         if (backend instanceof NativeVoxyBackend) {
             PENDING_REBUILD.add(reason);
+            rebuildRequestedNs = System.nanoTime();
         }
+    }
+
+    private static volatile long rebuildRequestedNs = System.nanoTime() - 3_600_000_000_000L;
+
+    /** 0.12.1: nanoseconds since anyone (the lib's LOD terrain field included) last asked for a renderer rebuild. */
+    public static long nanosSinceRebuildRequest() {
+        return System.nanoTime() - rebuildRequestedNs;
     }
 
     /** 0.11.4: sends the held rebuild requests as one (render tick start, from {@code AtmosClient}). */
@@ -200,8 +234,15 @@ public final class VoxyBridge {
             return;
         }
         net.minecraft.client.multiplayer.ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
-        String reason = String.join("; ", PENDING_REBUILD);
-        PENDING_REBUILD.clear();
+        java.util.List<String> reasons = new java.util.ArrayList<>();
+        for (java.util.Iterator<String> it = PENDING_REBUILD.iterator(); it.hasNext(); ) {
+            reasons.add(it.next());
+            it.remove();
+        }
+        if (reasons.isEmpty()) {
+            return;
+        }
+        String reason = String.join("; ", reasons);
         if (level == null || com.solarbiscuit.atmosphera.lib.client.AtmosClient.leaving(level)) {
             return;
         }
@@ -221,8 +262,9 @@ public final class VoxyBridge {
             status = "Voxy not installed";
             return;
         }
-        if (ShaderSnippets.featuresAt(ShaderHook.LOD_VERTEX, ShaderHook.LOD_FRAGMENT).isEmpty()) {
-            status = "no Atmosphera feature has LOD shading";
+        boolean lodShading = VoxyHostGlsl.hasLodShading();
+        if (!lodShading && !LodFogChain.hasProviders()) {
+            status = "no Atmosphera feature has LOD shading or LOD fog";
             return;
         }
         Backend chosen = null;
@@ -237,7 +279,7 @@ public final class VoxyBridge {
                 failure = "native: NeoVoxy LOD shader extension API not found";
             }
         }
-        if (chosen == null && mode != Mode.NATIVE) {
+        if (chosen == null && mode != Mode.NATIVE && lodShading) {
             chosen = TextPatchVoxyBackend.tryEnable();
             if (chosen == null) {
                 failure = (failure == null ? "" : failure + "; ") + "text patch: " + TextPatchVoxyBackend.problem();
@@ -276,8 +318,17 @@ public final class VoxyBridge {
         return backend != null;
     }
 
-    /** Active LOD features, one bit each: when it changes, the LOD shaders are recompiled with the new set. */
-    private static long signature() {
+    /** 0.12.0: how far NeoVoxy's LODs reach (blocks; API 5), 0 when unknown or Voxy is not in use. */
+    public static float lodFarDistance() {
+        Backend current = backend;
+        return current == null ? 0f : current.farDistance();
+    }
+
+    /**
+     * Active LOD features, one bit each: when it changes, the LOD shaders are recompiled with the new set. 0.13.0: also
+     * the Distant Horizons terrain program's.
+     */
+    public static long signature() {
         long bits = 0;
         int i = 0;
         for (AtmosFeature feature : ShaderSnippets.featuresAt(ShaderHook.LOD_DECL, ShaderHook.LOD_VERTEX, ShaderHook.LOD_FRAGMENT)) {
@@ -333,13 +384,80 @@ public final class VoxyBridge {
         return ShaderSnippets.any(AtmosFeature::isActive, ShaderHook.LOD_VERTEX, ShaderHook.LOD_FRAGMENT);
     }
 
-    /** Before every LOD draw: the AtmosFrame buffer must be current and bound (Xenon may not have drawn this frame). */
-    static void beforeLodDraw() {
-        FrameUniforms.update(AtmosClient.frame());
-        Runnable[] actions = beforeDrawArray;
-        for (int i = 0; i < actions.length; i++) {
-            actions[i].run();
+    // ---- NeoVoxy API 5 (1.45.0) ----------------------------------------------------------------------------------
+
+    /** 0.12.0: per-feature still-camera refresh rates set by their mods ({@link #setLodRefreshHz}). */
+    private static final java.util.Map<AtmosFeature, Integer> REFRESH_HZ = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * How often a feature's LOD shading needs a new LOD image while the camera stands still, in frames a second (0 =
+     * every frame). Without a call: 0 for {@link Capability#WAVING_FOLIAGE} (vertex sway), 30 for water shading and
+     * waves, 15 for everything else (sun angle, drifting cloud shadows). NeoVoxy 1.45.0+ reuses a still image at most
+     * 50 ms in any case. Any thread.
+     */
+    public static void setLodRefreshHz(AtmosFeature feature, int hz) {
+        REFRESH_HZ.put(feature, Math.max(0, hz));
+    }
+
+    private static int refreshHzOf(AtmosFeature feature) {
+        Integer set = REFRESH_HZ.get(feature);
+        if (set != null) {
+            return set;
         }
+        if (feature.capabilities().contains(Capability.WAVING_FOLIAGE)) {
+            return 0;
+        }
+        if (feature.capabilities().contains(Capability.WATER_SHADING) || feature.capabilities().contains(Capability.WATER_WAVES)) {
+            return 30;
+        }
+        return 15;
+    }
+
+    /** API 5 {@code animationRefreshHz}: the highest rate any active LOD feature asks for (0 when one needs every frame). */
+    static int animationRefreshHz() {
+        int highest = 1;
+        for (AtmosFeature feature : ShaderSnippets.featuresAt(ShaderHook.LOD_VERTEX, ShaderHook.LOD_FRAGMENT)) {
+            if (!feature.isActive()) {
+                continue;
+            }
+            int hz = refreshHzOf(feature);
+            if (hz == 0) {
+                return 0;
+            }
+            highest = Math.max(highest, hz);
+        }
+        return highest;
+    }
+
+    /** API 5 {@code REQUIRE_SHADES_WATER}: an active LOD fragment feature shades water (Torrente). */
+    static boolean shadesWater() {
+        return ShaderSnippets.any(f -> f.isActive() && f.capabilities().contains(Capability.WATER_SHADING),
+                ShaderHook.LOD_FRAGMENT);
+    }
+
+    /** API 5: after each LOD terrain draw (GPU timers). Render thread. */
+    static void afterLodDraw(boolean translucent) {
+        GpuTimers.end(translucent ? "lod_translucent" : "lod_opaque");
+    }
+
+    /** API 5: around NeoVoxy's composite (GPU timers; {@code lod_total} runs from the first LOD draw to here). */
+    static void beforeComposite() {
+        GpuTimers.begin("lod_total");
+        GpuTimers.begin("lod_composite");
+    }
+
+    static void afterComposite() {
+        GpuTimers.end("lod_composite");
+        GpuTimers.end("lod_total");
+    }
+
+    /** Before every LOD draw: the AtmosFrame buffer must be current and bound (Xenon may not have drawn this frame). */
+    static void beforeLodDraw(boolean translucent) {
+        if (apiVersion >= 5) { // API 4 has no matching "after" callbacks
+            GpuTimers.begin("lod_total");
+            GpuTimers.begin(translucent ? "lod_translucent" : "lod_opaque");
+        }
+        com.solarbiscuit.atmosphera.lib.compat.lod.LodDraw.before();
     }
 
     private static void writeLod(float[] out) {
@@ -353,6 +471,12 @@ public final class VoxyBridge {
 
     /** For {@code /atmosphera status}. */
     public static List<String> describe() {
-        return List.of("Voxy LOD shading: " + status);
+        if (backend instanceof NativeVoxyBackend && apiVersion >= 5) {
+            return List.of("Voxy LOD shading: " + status + " | API " + apiVersion + " | refresh "
+                    + (animationRefreshHz() == 0 ? "every frame" : animationRefreshHz() + " Hz")
+                    + (shadesWater() ? " | shades water" : ""), LodFogChain.describe(), LodUnits.describe());
+        }
+        return List.of("Voxy LOD shading: " + status + (apiVersion > 0 ? " | API " + apiVersion : ""),
+                LodFogChain.describe(), LodUnits.describe());
     }
 }

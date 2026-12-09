@@ -29,12 +29,18 @@ import java.util.List;
  * </ul>
  * Frame slots: {@code atmos_CloudShadow} (xy map centre minus camera, z 1 / map size in blocks, w 1 while a map is
  * published) and {@code atmos_CloudShadow2} (x reference plane height, y camera height).
+ * <p>
+ * 0.13.0: {@link #applyOnLods} lets a feature darken LOD terrain (NeoVoxy or Distant Horizons) under clouds without a
+ * lighting mod: the lib adds the {@code LOD_FRAGMENT} statement. It stands down at compile time while a consumer that
+ * provides {@link Capability#DIRECTIONAL_LIGHT} (Lumis's LOD sun shading, which applies the cloud shadow in its own sun
+ * term) is active, so LODs are never shaded twice.
  */
 public final class CloudShadowShader {
     /** Texture unit of the map in Voxy LOD programs (NeoVoxy uses 0-7, Lumis's far shadows 13). */
-    public static final int LOD_UNIT = 10;
+    public static final int LOD_UNIT = com.solarbiscuit.atmosphera.lib.compat.lod.LodUnits.CLOUD_SHADOW;//10
 
     private static final List<AtmosFeature> CONSUMERS = new ArrayList<>();
+    private static final List<AtmosFeature> LOD_APPLIERS = new ArrayList<>();
     private static AtmosFeature feature;
 
     private CloudShadowShader() {
@@ -46,6 +52,15 @@ public final class CloudShadowShader {
             throw new IllegalStateException("Cloud shadow consumers must be declared during mod construction");
         }
         CONSUMERS.add(consumer);
+    }
+
+    /**
+     * 0.13.0: {@code consumer} (switched by its own option) darkens the sunlit share of LOD terrain under clouds, unless
+     * an active directional-light consumer already does. Call during mod construction.
+     */
+    public static synchronized void applyOnLods(AtmosFeature consumer) {
+        requireInTerrain(consumer);
+        LOD_APPLIERS.add(consumer);
     }
 
     /** The lib feature, or null when no mod asked for cloud shadows in terrain. */
@@ -75,12 +90,54 @@ public final class CloudShadowShader {
                 CloudCover::shadowTexture);
         ShaderSnippets.register(feature, ShaderHook.FRAG_DECL, ShaderSnippets.PASS_ALL, -90, GLSL);
         ShaderSnippets.register(feature, ShaderHook.LOD_DECL, ShaderSnippets.PASS_ALL, -90, LOD_GLSL);
-        VoxyBridge.addBeforeLodDraw(() -> {
+        // 0.12.0: the DH LOD surface pass (GLSL 3.30, sampler unit set by the pass)
+        ShaderSnippets.register(feature, ShaderHook.LOD_SURFACE_DECL, ShaderSnippets.PASS_ALL, -90, GLSL);
+        com.solarbiscuit.atmosphera.lib.compat.dh.DhSurfacePass.addSampler("atmos_CloudShadowMap", CloudCover::shadowTexture);
+        com.solarbiscuit.atmosphera.lib.compat.lod.LodDraw.add(() -> {
             if (feature.isActive()) {
                 AtmosGl.bindTextureUnit(LOD_UNIT, GL11C.GL_TEXTURE_2D, CloudCover.shadowTexture());
             }
         });
+        // 0.13.0: the plain LOD cloud shade, compiled out while a directional-light consumer is in the program
+        StringBuilder guard = new StringBuilder("#if defined(ATMOS_CLOUD_SHADOW) && !defined(ATMOS_LOD_CLOUD_SHADE)");
+        for (AtmosFeature c : consumers) {
+            if (c.capabilities().contains(Capability.DIRECTIONAL_LIGHT)) {
+                guard.append(" && !defined(").append(c.macro()).append(')');
+            }
+        }
+        for (AtmosFeature applier : LOD_APPLIERS) {
+            ShaderSnippets.register(applier, ShaderHook.LOD_FRAGMENT, ShaderSnippets.PASS_SOLID | ShaderSnippets.PASS_CUTOUT,
+                    80, guard + "\n" + (com.solarbiscuit.atmosphera.lib.client.DevFlags.LOD_CLOUD_DEBUG > 0
+                            ? "#define ATMOS_DEBUG_LOD_CLOUD " + com.solarbiscuit.atmosphera.lib.client.DevFlags.LOD_CLOUD_DEBUG
+                            + "\n" : "") + LOD_APPLY);
+        }
     }
+
+    /**
+     * 0.13.0: the sunlit share of an LOD fragment (sky-lit, facing the sun) darkened by the clouds above it. About half
+     * of daylight on a sunlit face is direct sun; {@code atmos_cloudShadow} is 1 at night and with a low sun.
+     */
+    static final String LOD_APPLY = """
+            #define ATMOS_LOD_CLOUD_SHADE
+                {
+                    float atmosCs = atmos_cloudShadow(f.relPos);
+            #ifdef ATMOS_DEBUG_LOD_CLOUD
+                    float atmosDbgFacing = smoothstep(-0.35, 0.35, dot(f.geoNormal, atmos_SunDir.xyz));
+                #if ATMOS_DEBUG_LOD_CLOUD == 2
+                    f.colour = vec4(f.sky, atmosDbgFacing, f.geoNormal.y * 0.5 + 0.5, 1.0);
+                #else
+                    f.colour = vec4(atmosCs, f.sky * f.sky * atmosDbgFacing, atmos_CloudShadow.w < 0.5 ? 1.0 : 0.0, 1.0);
+                #endif
+            #else
+                    if (atmosCs < 0.999) {
+                        float atmosFacing = smoothstep(-0.35, 0.35, dot(f.geoNormal, atmos_SunDir.xyz));
+                        float atmosDirect = 0.5 * f.sky * f.sky * atmosFacing;
+                        f.colour.rgb *= mix(1.0, atmosCs, atmosDirect);
+                    }
+            #endif
+                }
+            #endif
+            """;
 
     private static final String BODY = """
             #define ATMOS_CLOUD_SHADOW
@@ -111,9 +168,8 @@ public final class CloudShadowShader {
             """ + BODY;
 
     /** Voxy LOD programs (GLSL 4.60): the sampler on {@link #LOD_UNIT}. */
-    static final String LOD_GLSL = """
-            #ifndef ATMOS_CLOUD_SHADOW_DECL
-            #define ATMOS_CLOUD_SHADOW_DECL
-            layout(binding = 10) uniform sampler2D atmos_CloudShadowMap;
-            """ + BODY;
+    static final String LOD_GLSL = "#ifndef ATMOS_CLOUD_SHADOW_DECL\n"
+            + "#define ATMOS_CLOUD_SHADOW_DECL\n"
+            + "layout(binding = " + LOD_UNIT + ") uniform sampler2D atmos_CloudShadowMap;\n"
+            + BODY;
 }

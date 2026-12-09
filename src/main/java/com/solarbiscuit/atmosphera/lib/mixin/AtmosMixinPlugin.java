@@ -12,11 +12,13 @@ import java.util.Set;
 public final class AtmosMixinPlugin implements IMixinConfigPlugin {
     private boolean sodiumPort;
     private boolean voxy;
+    private boolean distantHorizons;
 
     @Override
     public void onLoad(String mixinPackage) {
         sodiumPort = AtmosCompat.hasSodiumPort();
         voxy = AtmosCompat.isLoaded("voxy");
+        distantHorizons = AtmosCompat.isLoaded("distanthorizons");
     }
 
     @Override
@@ -28,6 +30,9 @@ public final class AtmosMixinPlugin implements IMixinConfigPlugin {
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (mixinClassName.contains(".mixin.voxy.")) {
             return voxy;
+        }
+        if (mixinClassName.contains(".mixin.dh.")) {
+            return distantHorizons;
         }
         return !mixinClassName.contains(".mixin.sodium.") || sodiumPort;
     }

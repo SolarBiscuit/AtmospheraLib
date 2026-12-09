@@ -163,7 +163,11 @@ public final class StatusCommand {
                 ? String.format(java.util.Locale.ROOT, "provider active, sun cover %.2f, moon cover %.2f",
                         com.solarbiscuit.atmosphera.lib.world.CloudCover.sunCover(),
                         com.solarbiscuit.atmosphera.lib.world.CloudCover.moonCover())
-                : "none") + " | Distant Horizons: " + com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.status());
+                : "none") + ", shadow map " + com.solarbiscuit.atmosphera.lib.world.CloudCover.describeShadow()
+                + " | Distant Horizons: " + com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.status());
+        out.add(com.solarbiscuit.atmosphera.lib.compat.lod.LodHost.describe(
+                com.solarbiscuit.atmosphera.lib.client.AtmosClient.frame()) + " | "
+                + com.solarbiscuit.atmosphera.lib.world.LodTerrain.describe());
         Map<GpuResources.Type, Integer> counts = GpuResources.counts();
         out.add("Live GL objects: " + (counts.isEmpty() ? "none" : counts) + String.format(java.util.Locale.ROOT,
                 " | texture memory %.1f MB (recorded)", GpuResources.totalTextureBytes() / 1048576.0));
