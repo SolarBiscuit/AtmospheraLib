@@ -48,9 +48,10 @@ public final class StreamedImage {
         /** Frees the pixels; the image must not be used afterwards. */
         public void free() {
             if (stb) {
+                NativeMemory.forget(pixels);
                 STBImage.stbi_image_free(pixels);
             } else {
-                MemoryUtil.memFree(pixels);
+                NativeMemory.free(pixels);
             }
         }
     }
@@ -71,7 +72,7 @@ public final class StreamedImage {
             try (InputStream in = resource.open()) {
                 bytes = in.readAllBytes();
             }
-            ByteBuffer file = MemoryUtil.memAlloc(bytes.length);
+            ByteBuffer file = NativeMemory.alloc(bytes.length);
             Decoded image;
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 file.put(bytes).flip();
@@ -83,9 +84,10 @@ public final class StreamedImage {
                     logger.warn("[Atmosphera] Could not read the {} {}: {}", what, id, STBImage.stbi_failure_reason());
                     return null;
                 }
+                NativeMemory.adopt(pixels, (long) w.get(0) * h.get(0) * channels);
                 image = new Decoded(pixels, w.get(0), h.get(0), channels, true);
             } finally {
-                MemoryUtil.memFree(file);
+                NativeMemory.free(file);
             }
             try {
                 while (Math.max(image.width, image.height) > maxSide) {
@@ -108,7 +110,7 @@ public final class StreamedImage {
         int c = in.channels;
         int w = Math.max(1, in.width / 2);
         int h = Math.max(1, in.height / 2);
-        ByteBuffer out = MemoryUtil.memAlloc(w * h * c);
+        ByteBuffer out = NativeMemory.alloc(w * h * c);
         ByteBuffer src = in.pixels;
         int stride = in.width * c;
         for (int y = 0; y < h; y++) {
@@ -141,7 +143,7 @@ public final class StreamedImage {
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_LINEAR);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, GL12C.GL_CLAMP_TO_EDGE);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
-            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, internalFormat, image.width, image.height, 0, format,
+            GlCalls.texImage2D(GL11C.GL_TEXTURE_2D, 0, internalFormat, image.width, image.height, 0, format,
                     GL11C.GL_UNSIGNED_BYTE, (ByteBuffer) null);
         });
         GpuResources.textureBytes(texture, (long) image.width * image.height * image.channels * 4 / 3);
@@ -163,7 +165,7 @@ public final class StreamedImage {
             try {
                 ByteBuffer strip = MemoryUtil.memSlice(image.pixels, fromRow * image.width * image.channels,
                         rows * image.width * image.channels);
-                GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, fromRow, image.width, rows, format,
+                GlCalls.texSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, fromRow, image.width, rows, format,
                         GL11C.GL_UNSIGNED_BYTE, strip);
             } finally {
                 Uploads.end();

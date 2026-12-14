@@ -27,7 +27,39 @@ public final class Wind {
     }
 
     public static void global(Level level, float partialTick, WindVector out) {
-        provider.global(level, partialTick, out);
+        // 0.14.0 (PF-X-8): on the render thread the same frame's global wind is computed once (the frame block, the
+        // clouds, the water and the foliage each asked for it); other threads are not cached
+        WindProvider current = provider;
+        if (Thread.currentThread() != renderThread) {
+            current.global(level, partialTick, out);
+            return;
+        }
+        int bits = Float.floatToRawIntBits(partialTick);
+        if (cachedStamp == frameStamp && cachedLevel == level && cachedPartial == bits && cachedProvider == current) {
+            out.set(CACHED.dirX, CACHED.dirZ, CACHED.strength, CACHED.gust);
+            return;
+        }
+        current.global(level, partialTick, out);
+        CACHED.set(out.dirX, out.dirZ, out.strength, out.gust);
+        cachedStamp = frameStamp;
+        cachedLevel = level;
+        cachedPartial = bits;
+        cachedProvider = current;
+    }
+
+    private static volatile Thread renderThread;
+    private static int frameStamp;
+    private static int cachedStamp = -1;
+    private static Level cachedLevel;
+    private static int cachedPartial;
+    private static WindProvider cachedProvider;
+    private static final WindVector CACHED = new WindVector();
+
+    /** The client's frame start (render thread): a new frame for {@link #global}'s cache (0.14.0). */
+    public static void newFrame() {
+        renderThread = Thread.currentThread();
+        frameStamp++;
+        cachedLevel = null;
     }
 
     /** 0.11.9: the global wind at a world-clock time; see {@link WindProvider#globalAt}. */

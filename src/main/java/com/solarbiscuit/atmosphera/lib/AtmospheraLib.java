@@ -22,9 +22,16 @@ public final class AtmospheraLib {
 
     public AtmospheraLib() {
         // 0.9.0 common side: the channel and its messages are registered on both sides. The offline shader check
-        // (tools/voxy-glsl-check) builds the mods outside Forge's networking and skips it.
+        // (tools/common/voxy-glsl-check) builds the mods outside Forge's networking and skips it.
         if (!Boolean.getBoolean("atmosphera.offlineDump")) {
             com.solarbiscuit.atmosphera.lib.net.AtmosNet.init();
+            // 0.14.0 (PF-LIB-17): option values are cached per server tick too (server views, both sides).
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
+                    (net.minecraftforge.event.TickEvent.ServerTickEvent e) -> {
+                        if (e.phase == net.minecraftforge.event.TickEvent.Phase.START) {
+                            com.solarbiscuit.atmosphera.lib.options.AtmosOption.invalidateAll();
+                        }
+                    });
         }
         if (FMLEnvironment.dist == Dist.DEDICATED_SERVER) {
             LOGGER.info("AtmospheraLib on a dedicated server: clock, wind, weather and networking only (no rendering).");

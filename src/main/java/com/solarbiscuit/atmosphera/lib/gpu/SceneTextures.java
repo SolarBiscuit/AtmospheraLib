@@ -69,7 +69,10 @@ public final class SceneTextures {
             return;
         }
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
-        int source = AtmosGl.getInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
+        int drawing = AtmosGl.getInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
+        // 0.15.0: under Fabulous graphics the opaque scene is in the main target, but this runs before the pass binds its
+        // translucent target, with whatever vanilla left bound: refraction copied an empty picture.
+        int source = Minecraft.useShaderTransparency() ? main.frameBufferId : drawing;
         if (AtmosGl.dsa() && (!depth || DEPTH.ready(source, main.width, main.height))
                 && (!color || COLOR.ready(source, main.width, main.height))) {
             // Steady state with direct state access (0.3.23): blit by name, no binding read or changed.
@@ -86,7 +89,7 @@ public final class SceneTextures {
             return;
         }
         int previousRead = AtmosGl.getInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
-        GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, source);
+        GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, source);
         if (depth) {
             GpuTimers.begin("scene_depth_copy");
             DEPTH.copy(source, main.width, main.height);
@@ -97,8 +100,8 @@ public final class SceneTextures {
             COLOR.copy(source, main.width, main.height);
             GpuTimers.end("scene_color_copy");
         }
-        GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, previousRead);
-        GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, source);
+        GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, previousRead);
+        GlCalls.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, drawing);
     }
 
     /** Binds the copies to their units without disturbing GlStateManager's tracked active unit. */
@@ -181,7 +184,7 @@ public final class SceneTextures {
             }
             if (framebuffer == 0 || w != width || h != height || format != allocatedFrom) {
                 boolean ok = allocate(w, h, format);
-                GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, source);
+                GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, source);
                 if (!ok) {
                     return;
                 }
@@ -195,11 +198,11 @@ public final class SceneTextures {
             }
             if (copyTexture) {
                 int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+                GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, texture);
                 GL11C.glCopyTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
+                GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, previous);
             } else {
-                GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, framebuffer);
+                GlCalls.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, framebuffer);
                 GL30C.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h,
                         depth ? GL11C.GL_DEPTH_BUFFER_BIT : GL11C.GL_COLOR_BUFFER_BIT, GL11C.GL_NEAREST);
             }
@@ -215,11 +218,11 @@ public final class SceneTextures {
             int error = GL11C.glGetError();
             float[] src = new float[1];
             float[] dst = new float[1];
-            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, source);
+            GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, source);
             GL11C.glReadPixels(w / 2, h / 4, 1, 1, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT, src);
-            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, framebuffer);
+            GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, framebuffer);
             GL11C.glReadPixels(w / 2, h / 4, 1, 1, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT, dst);
-            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, source);
+            GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, source);
             if (!copyTexture && (error != GL11C.GL_NO_ERROR || src[0] != dst[0])) {
                 copyTexture = true;
                 AtmospheraLib.LOGGER.warn("Scene depth blit did not reproduce the source (GL error 0x{}, {} vs {}); "
@@ -235,9 +238,9 @@ public final class SceneTextures {
                     GL30C.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
             if (type == GL11C.GL_TEXTURE) {
                 int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, name);
+                GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, name);
                 int format = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_INTERNAL_FORMAT);
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
+                GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, previous);
                 return format;
             }
             if (type == GL30C.GL_RENDERBUFFER) {
@@ -274,17 +277,17 @@ public final class SceneTextures {
 
             int previousTexture = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
             texture = GpuResources.texture(label);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+            GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, texture);
             int filter = depth ? GL11C.GL_NEAREST : GL11C.GL_LINEAR;
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, filter);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, filter);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, GL13C.GL_CLAMP_TO_EDGE);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, GL13C.GL_CLAMP_TO_EDGE);
-            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, format, w, h, 0, pixelFormat, pixelType, (ByteBuffer) null);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previousTexture);
+            GlCalls.texImage2D(GL11C.GL_TEXTURE_2D, 0, format, w, h, 0, pixelFormat, pixelType, (ByteBuffer) null);
+            GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, previousTexture);
 
             framebuffer = GpuResources.framebuffer(label);
-            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, framebuffer);
+            GlCalls.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, framebuffer);
             GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, attachment, GL11C.GL_TEXTURE_2D, texture, 0);
             GL11C.glDrawBuffer(depth ? GL11C.GL_NONE : GL30C.GL_COLOR_ATTACHMENT0);
             int status = GL30C.glCheckFramebufferStatus(GL30C.GL_DRAW_FRAMEBUFFER);

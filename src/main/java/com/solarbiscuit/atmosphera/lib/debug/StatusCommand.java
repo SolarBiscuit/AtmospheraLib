@@ -42,6 +42,53 @@ public final class StatusCommand {
     private StatusCommand() {
     }
 
+    /**
+     * Dev {@code camera_sweep} (0.14.1): a smooth back-and-forth yaw sweep applied every frame, for testing temporal
+     * passes in motion (see {@link com.solarbiscuit.atmosphera.lib.client.DevFlags#CAMERA_SWEEP}).
+     */
+    public static void sweep(net.minecraftforge.client.event.ViewportEvent.ComputeCameraAngles event) {
+        float[] sweep = com.solarbiscuit.atmosphera.lib.client.DevFlags.CAMERA_SWEEP;
+        if (sweep == null || Minecraft.getInstance().level == null) {
+            return;
+        }
+        double t = (worldTicks + event.getPartialTick()) / 20.0 - sweep[0];
+        if (t < 0.0 || t > sweep[1] - sweep[0]) {
+            return;
+        }
+        // Triangle wave: 0 -> +A -> -A -> 0, A = 35 degrees, at sweep[2] degrees a second.
+        double amp = 35.0;
+        double q = (t * sweep[2]) % (4.0 * amp);
+        double offset = q < amp ? q : q < 3.0 * amp ? 2.0 * amp - q : q - 4.0 * amp;
+        event.setYaw(event.getYaw() + (float) offset);
+    }
+
+    /** Dev {@code profile_test} (0.15.0). */
+    private static void profileTest() {
+        String script = com.solarbiscuit.atmosphera.lib.client.DevFlags.PROFILE_TEST;
+        if (script.isEmpty() || worldTicks % 20 != 0) {
+            return;
+        }
+        for (String step : script.split(",")) {
+            String[] p = step.trim().split(":", 3);
+            try {
+                if (p.length != 3 || Integer.parseInt(p[0]) * 20L != worldTicks) {
+                    continue;
+                }
+                Object result = switch (p[1]) {
+                    case "preset" -> com.solarbiscuit.atmosphera.lib.options.Profiles.applyFamily(com.solarbiscuit.atmosphera.lib
+                            .options.Profiles.Preset.valueOf(p[2].toUpperCase(java.util.Locale.ROOT)));
+                    case "save" -> com.solarbiscuit.atmosphera.lib.options.Profiles.save(p[2]);
+                    default -> com.solarbiscuit.atmosphera.lib.options.Profiles.load(p[2]);
+                };
+                com.solarbiscuit.atmosphera.lib.options.AtmosConfig.saveAndApply();
+                AtmospheraLib.LOGGER.info("[dev] profile {} {}: {} (family preset now {})", p[1], p[2], result,
+                        com.solarbiscuit.atmosphera.lib.options.Profiles.currentFamily());
+            } catch (RuntimeException e) {
+                AtmospheraLib.LOGGER.warn("[dev] profile_test step {} failed: {}", step, e.toString());
+            }
+        }
+    }
+
     /** Client tick: logs the status once on the first world join of the session (for support logs). */
     public static void tick() {
         if (Minecraft.getInstance().level == null) {
@@ -52,6 +99,7 @@ public final class StatusCommand {
         if (reloadAt > 0 && worldTicks == reloadAt * 20L) {
             com.solarbiscuit.atmosphera.lib.options.AtmosReload.reload(true);
         }
+        profileTest();
         String toggle = com.solarbiscuit.atmosphera.lib.client.DevFlags.SETTINGS_TOGGLE;
         if (!toggle.isEmpty() && com.solarbiscuit.atmosphera.lib.compat.AtmosCompat.hasSodiumPort()) {
             String[] parts = toggle.split(":", 2);
@@ -171,6 +219,7 @@ public final class StatusCommand {
         Map<GpuResources.Type, Integer> counts = GpuResources.counts();
         out.add("Live GL objects: " + (counts.isEmpty() ? "none" : counts) + String.format(java.util.Locale.ROOT,
                 " | texture memory %.1f MB (recorded)", GpuResources.totalTextureBytes() / 1048576.0));
+        out.add(com.solarbiscuit.atmosphera.lib.gpu.MemoryReport.describe());
         if (Minecraft.getInstance().level != null) {
             WindVector wind = new WindVector();
             Wind.global(Minecraft.getInstance().level, Minecraft.getInstance().getFrameTime(), wind);
@@ -181,6 +230,9 @@ public final class StatusCommand {
         }
         if (GpuTimers.isEnabled()) {
             out.add("GPU ms/frame (last 10 s): " + GpuTimers.lastAverages());
+        }
+        if (com.solarbiscuit.atmosphera.lib.gpu.PerfCounters.isEnabled()) {
+            out.add(com.solarbiscuit.atmosphera.lib.gpu.PerfCounters.describe());
         }
         return out;
     }

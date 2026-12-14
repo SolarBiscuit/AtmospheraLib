@@ -88,14 +88,14 @@ public final class GlslPrograms {
         }
         if (GlStateSnapshot.openCount() > 0) {
             // Inside a snapshot (every post pass): its restore puts the vertex array back (0.3.23).
-            GL30C.glBindVertexArray(emptyVao);
-            GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+            GlCalls.bindVertexArray(emptyVao);
+            GlCalls.drawArrays(GL11C.GL_TRIANGLES, 0, 3);
             return;
         }
         int previous = AtmosGl.getInteger(GL30C.GL_VERTEX_ARRAY_BINDING);
-        GL30C.glBindVertexArray(emptyVao);
-        GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
-        GL30C.glBindVertexArray(previous);
+        GlCalls.bindVertexArray(emptyVao);
+        GlCalls.drawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        GlCalls.bindVertexArray(previous);
     }
 
     static void deleteShared() {

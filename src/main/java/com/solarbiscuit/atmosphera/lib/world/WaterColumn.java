@@ -3,11 +3,25 @@ package com.solarbiscuit.atmosphera.lib.world;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 
 /** Water surface lookups on the CPU (0.11.0 "Shared"; the GLSL side is {@code atmos_waterTop}). */
 public final class WaterColumn {
     private WaterColumn() {
+    }
+
+    /**
+     * 0.15.0: whether a fluid is water: vanilla's by identity, empty answered at once, anything else by the water tag
+     * (the tag lookup is a set lookup per call). Any thread.
+     */
+    public static boolean isWater(FluidState fluid) {
+        Fluid type = fluid.getType();
+        if (type == Fluids.WATER || type == Fluids.FLOWING_WATER) {
+            return true;
+        }
+        return type != Fluids.EMPTY && fluid.is(FluidTags.WATER);
     }
 
     /**
@@ -19,9 +33,9 @@ public final class WaterColumn {
         for (int dy = 0; dy >= -1; dy--) {
             scratch.set(x, y + dy, z);
             FluidState fluid = level.getFluidState(scratch);
-            if (fluid.is(FluidTags.WATER)) {
+            if (isWater(fluid)) {
                 scratch.set(x, y + dy + 1, z);
-                if (level.getFluidState(scratch).is(FluidTags.WATER)) {
+                if (isWater(level.getFluidState(scratch))) {
                     return Float.NaN;
                 }
                 scratch.set(x, y + dy, z);
@@ -43,11 +57,11 @@ public final class WaterColumn {
         int top = yHigh + 1;
         int bottom = Math.max(yLow - 1, top - 7);
         scratch.set(x, top + 1, z);
-        boolean aboveWater = level.getFluidState(scratch).is(FluidTags.WATER);
+        boolean aboveWater = isWater(level.getFluidState(scratch));
         for (int y = top; y >= bottom; y--) {
             scratch.set(x, y, z);
             FluidState fluid = level.getFluidState(scratch);
-            boolean water = fluid.is(FluidTags.WATER);
+            boolean water = isWater(fluid);
             if (water && !aboveWater) {
                 return y + fluid.getHeight(level, scratch);
             }

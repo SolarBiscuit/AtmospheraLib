@@ -48,6 +48,25 @@ public final class SkySource {
         default boolean dayLight(float[] rgb) {
             return false;
         }
+
+        /** The drawn sun's angular radius in radians (0.15.0), for its mirror image on water; 0 = not reported. */
+        default float sunRadius() {
+            return 0f;
+        }
+    }
+
+    /** 0.15.0: the sun's radius a sky mod draws when it does not report one (0.75 degrees, Atmosphera's at 100%). */
+    private static final float SKY_MOD_SUN = (float) Math.toRadians(0.75);
+    /** 0.15.0: vanilla's sun: the 8-texel core of sun.png on a quad 60 wide at distance 100. */
+    private static final float VANILLA_SUN = (float) Math.atan(0.075);
+
+    /** The drawn sun's angular radius in radians (0.15.0). Render thread. */
+    public static float sunRadius() {
+        if (!active()) {
+            return VANILLA_SUN;
+        }
+        float r = provider.sunRadius();
+        return r > 0f ? r : SKY_MOD_SUN;
     }
 
     private static volatile Provider provider;

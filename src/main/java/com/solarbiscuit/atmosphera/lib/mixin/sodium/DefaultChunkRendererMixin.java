@@ -30,7 +30,7 @@ public abstract class DefaultChunkRendererMixin {
             return;
         }
         FrameUniforms.setProjection(matrices.projection());
-        if (pass.isReverseOrder()) {
+        if (pass.isReverseOrder() && !AtmosClient.stopped()) {
             AtmosState state = AtmosState.current();
             SceneTextures.copyBeforeTranslucent(state.sceneDepth(), state.sceneColor());
             // The frame block first, so BEFORE_TRANSLUCENT passes read this frame's values (0.4.0).

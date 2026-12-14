@@ -2,14 +2,15 @@ package com.solarbiscuit.atmosphera.lib.world;
 
 import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
 import com.solarbiscuit.atmosphera.lib.gpu.AtmosGl;
+import com.solarbiscuit.atmosphera.lib.gpu.GlCalls;
 import com.solarbiscuit.atmosphera.lib.gpu.GpuResources;
+import com.solarbiscuit.atmosphera.lib.gpu.NativeMemory;
 import com.solarbiscuit.atmosphera.lib.gpu.Uploads;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -20,8 +21,6 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL13C;
-import org.lwjgl.opengl.GL30C;
-import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ShortBuffer;
 import java.util.Arrays;
@@ -274,7 +273,7 @@ public final class ColumnField {
             slotState = new byte[tiles * tiles];
             slotDirty = new boolean[tiles * tiles];
             Arrays.fill(slotChunk, EMPTY);
-            staging = MemoryUtil.memAllocShort(256 * 4);
+            staging = NativeMemory.allocShort(256 * 4);
             createTexture();
             level = null;
             AtmospheraLib.LOGGER.info("Column field on: {}x{} blocks ({} KB texture).", size, size, size * size * 8 / 1024);
@@ -307,11 +306,11 @@ public final class ColumnField {
             AtmospheraLib.LOGGER.info("Column field off.");
         }
         if (staging != null) {
-            MemoryUtil.memFree(staging);
+            NativeMemory.free(staging);
             staging = null;
         }
         if (fullStaging != null) {
-            MemoryUtil.memFree(fullStaging);
+            NativeMemory.free(fullStaging);
             fullStaging = null;
         }
         caster = water = rain = flags = null;
@@ -524,7 +523,7 @@ public final class ColumnField {
         // Water above the caster: the highest water block met is the surface.
         if (walkWater == 0) {
             FluidState fluid = state.getFluidState();
-            if (!fluid.isEmpty() && fluid.is(FluidTags.WATER)) {
+            if (WaterColumn.isWater(fluid)) {
                 walkWater = encode(y, Math.max(1, Math.min(16, Math.round(fluid.getOwnHeight() * 16f))));
             }
         }
@@ -608,14 +607,14 @@ public final class ColumnField {
         texture = GpuResources.texture("Atmosphera column field");
         int previousUnit = AtmosGl.getInteger(GL13C.GL_ACTIVE_TEXTURE);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE15);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, texture);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, GL11C.GL_REPEAT);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, GL11C.GL_REPEAT);
-        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA16, n, n, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT,
+        GlCalls.texImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA16, n, n, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT,
                 (ShortBuffer) null);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, 0);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, 0);
         GL13C.glActiveTexture(previousUnit);
         GpuResources.textureBytes(texture, (long) n * n * 8);
         fullUpload = true;
@@ -626,43 +625,49 @@ public final class ColumnField {
             return;
         }
         Uploads.begin(2);
-        if (fullUpload) {
-            fullUpload = false;
-            for (int i = 0; i < DIRTY.size(); i++) {
-                slotDirty[DIRTY.getInt(i)] = false;
-            }
-            DIRTY.clear();
-            if (fullStaging == null) {
-                fullStaging = MemoryUtil.memAllocShort(n * n * 4);
-            }
-            fullStaging.clear();
-            for (int i = 0; i < n * n; i++) {
-                fullStaging.put(caster[i]).put(water[i]).put(rain[i]).put(flags[i]);
-            }
-            fullStaging.flip();
-            AtmosGl.texSubImage2D(15, texture, 0, 0, n, n, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT, fullStaging);
-        } else {
-            int count = Math.min(DIRTY.size(), MAX_TILE_UPLOADS);
-            for (int i = 0; i < count; i++) {
-                int slot = DIRTY.getInt(DIRTY.size() - 1 - i);
-                slotDirty[slot] = false;
-                int sx = slot % tiles;
-                int sz = slot / tiles;
-                staging.clear();
-                for (int lz = 0; lz < 16; lz++) {
-                    int row = (sz * 16 + lz) * n + sx * 16;
-                    for (int lx = 0; lx < 16; lx++) {
-                        int k = row + lx;
-                        staging.put(caster[k]).put(water[k]).put(rain[k]).put(flags[k]);
-                    }
+        try {
+            if (fullUpload) {
+                fullUpload = false;
+                for (int i = 0; i < DIRTY.size(); i++) {
+                    slotDirty[DIRTY.getInt(i)] = false;
                 }
-                staging.flip();
-                AtmosGl.texSubImage2D(15, texture, sx * 16, sz * 16, 16, 16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT, staging);
+                DIRTY.clear();
+                if (fullStaging == null) {
+                    fullStaging = NativeMemory.allocShort(n * n * 4);
+                }
+                fullStaging.clear();
+                for (int i = 0; i < n * n; i++) {
+                    fullStaging.put(caster[i]).put(water[i]).put(rain[i]).put(flags[i]);
+                }
+                fullStaging.flip();
+                AtmosGl.texSubImage2D(15, texture, 0, 0, n, n, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT, fullStaging);
+                // 0.15.0: freed at once (8 MB at 1024x1024, and full uploads are rare: a new size, level or reset).
+                NativeMemory.free(fullStaging);
+                fullStaging = null;
+            } else {
+                int count = Math.min(DIRTY.size(), MAX_TILE_UPLOADS);
+                for (int i = 0; i < count; i++) {
+                    int slot = DIRTY.getInt(DIRTY.size() - 1 - i);
+                    slotDirty[slot] = false;
+                    int sx = slot % tiles;
+                    int sz = slot / tiles;
+                    staging.clear();
+                    for (int lz = 0; lz < 16; lz++) {
+                        int row = (sz * 16 + lz) * n + sx * 16;
+                        for (int lx = 0; lx < 16; lx++) {
+                            int k = row + lx;
+                            staging.put(caster[k]).put(water[k]).put(rain[k]).put(flags[k]);
+                        }
+                    }
+                    staging.flip();
+                    AtmosGl.texSubImage2D(15, texture, sx * 16, sz * 16, 16, 16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT, staging);
+                }
+                DIRTY.size(DIRTY.size() - count);
             }
-            DIRTY.size(DIRTY.size() - count);
+            uploads++;
+        } finally {
+            Uploads.end();
         }
-        uploads++;
-        Uploads.end();
     }
 
     public static String describe() {

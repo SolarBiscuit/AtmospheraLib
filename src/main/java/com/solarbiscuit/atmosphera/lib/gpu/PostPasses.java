@@ -173,7 +173,7 @@ public final class PostPasses {
         /** Sets the {@link #REPROJECT_GLSL} uniforms of the bound program (locations from {@link #locateReproject}). */
         public void bindReproject(int[] locations, org.lwjgl.system.MemoryStack stack) {
             if (locations[0] >= 0) {
-                org.lwjgl.opengl.GL20C.glUniformMatrix4fv(locations[0], false, prevViewProjection.get(stack.mallocFloat(16)));
+                org.lwjgl.opengl.GL20C.glUniformMatrix4fv(locations[0], false, com.solarbiscuit.atmosphera.lib.gpu.GlScratch.mat4(prevViewProjection));
             }
             if (locations[1] >= 0) {
                 org.lwjgl.opengl.GL20C.glUniform4f(locations[1], cameraDelta.x, cameraDelta.y, cameraDelta.z, continuous ? 1f : 0f);
@@ -243,7 +243,8 @@ public final class PostPasses {
 
     public static void run(Stage stage, Context context) {
         for (Entry entry : frozen) {
-            if (entry.stage() != stage || !entry.feature().isActive() || FAILED.contains(entry.name())) {
+            if (entry.stage() != stage || !entry.feature().isActive()
+                    || !FAILED.isEmpty() && FAILED.contains(entry.name())) {
                 continue;
             }
             GpuTimers.begin(entry.name());
@@ -254,6 +255,8 @@ public final class PostPasses {
                 // 0.11.1: put back the GL state the pass saved but did not restore, and keep the pass off until the
                 // shader reload (it threw again every frame).
                 GlStateSnapshot.restoreAbove(depth);
+                // 0.16.1: and an upload batch it left open (no effect when there is none).
+                Uploads.end();
                 if (FAILED.add(entry.name())) {
                     AtmospheraLib.LOGGER.error("Post pass {} of {} failed; off until /atmosphera reload", entry.name(),
                             entry.feature().id(), e);

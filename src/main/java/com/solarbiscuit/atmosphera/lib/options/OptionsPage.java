@@ -106,6 +106,68 @@ public final class OptionsPage {
         return false;
     }
 
+    /** 0.15.0: the rows on screen, to show new values after a profile changed them (weak: the screen owns them). */
+    private static final java.util.Set<OptionImpl<?, ?>> ROWS =
+            java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+
+    private static <T extends OptionImpl<?, ?>> T row(T option) {
+        ROWS.add(option);
+        return option;
+    }
+
+    /** 0.15.0: after the current change is applied, every row reads its value again and the page is laid out anew. */
+    static void rereadLater() {
+        Minecraft.getInstance().tell(() -> {
+            synchronized (ROWS) {
+                ROWS.forEach(OptionImpl::reset);
+            }
+            GroupHeaderControl.rebuildLater();
+        });
+    }
+
+    private static boolean unlocked() {
+        return !Profiles.locked();
+    }
+
+    /** 0.15.0: the Low/Medium/High row of a mod's page, or of the whole family ({@code config} null). */
+    private static OptionImpl<Object, Profiles.Preset> presetRow(AtmosConfig config) {
+        Component[] names = new Component[Profiles.Preset.values().length];
+        for (Profiles.Preset preset : Profiles.Preset.values()) {
+            names[preset.ordinal()] = Component.translatableWithFallback("atmosphera.profiles.preset."
+                    + preset.name().toLowerCase(Locale.ROOT), Profiles.title(preset));
+        }
+        String what = config == null ? "every Atmosphera mod that has presets" : config.title();
+        return row(OptionImpl.createBuilder(Profiles.Preset.class, STORAGE)
+                .setName(LiveText.of(() -> (config == null ? "Preset for all mods" : "Preset")
+                        + (Profiles.locked() ? " (locked by this modpack)" : "")))
+                .setTooltip(Component.literal("Quality settings of " + what + " in one step. Only settings that trade looks for "
+                        + "speed change; styles, colours and strengths stay yours. Custom: your own mix (choosing it changes "
+                        + "nothing)."))
+                .setControl(opt -> new CyclingControl<>(opt, Profiles.Preset.class, names))
+                .setImpact(OptionImpact.VARIES).setEnabledPredicate(OptionsPage::unlocked)
+                .setBinding((data, value) -> {
+                    if (config == null) {
+                        Profiles.applyFamily(value);
+                    } else {
+                        Profiles.apply(config, value);
+                    }
+                    rereadLater();
+                }, data -> config == null ? Profiles.currentFamily() : Profiles.current(config))
+                .build());
+    }
+
+    private static OptionImpl<Object, Boolean> profilesButton() {
+        Component label = Component.translatableWithFallback("atmosphera.profiles.open", "Custom profiles...");
+        return OptionImpl.createBuilder(boolean.class, STORAGE).setName(label)
+                .setTooltip(Component.literal("Save all your Atmosphera settings to a file, or load one "
+                        + "(config/Atmosphera/profiles/). Files copied in while the game runs show up after Refresh. Changes "
+                        + "made here and not applied yet are dropped."))
+                .setControl(opt -> new RowControl(opt, label, () -> Minecraft.getInstance().setScreen(
+                        new ProfilesScreen(Minecraft.getInstance().screen, OptionsPage::rereadLater))))
+                .setImpact(OptionImpact.LOW).setBinding((data, value) -> {
+                }, data -> false).build();
+    }
+
     private static boolean loggedDefer;
 
     /** The configs in page order (0.9.2: the library first, then the mods by name; they register in parallel). */
@@ -143,7 +205,7 @@ public final class OptionsPage {
         }
         if (!loggedDefer) {
             loggedDefer = true;
-            AtmospheraLib.LOGGER.info("[Atmosphera] Video Settings: {} pages, {} defer switches on the AtmospheraLib page",
+            AtmospheraLib.LOGGER.info("[Atmosphera] Video Settings: {} pages, {} defer switches on Atmosphera Home",
                     configs.size(), deferCount);
         }
         List<OptionPage> pages = new ArrayList<>();
@@ -153,7 +215,16 @@ public final class OptionsPage {
             for (AtmosConfig.Page page : config.pages()) {
                 List<OptionGroup> groups = new ArrayList<>();
                 if (first) {
-                    groups.add(OptionGroup.createBuilder().add(statusLine(config)).build());
+                    OptionGroup.Builder top = OptionGroup.createBuilder().add(statusLine(config));
+                    if (lib) {
+                        if (Profiles.anyPresets()) {
+                            top.add(presetRow(null));
+                        }
+                        top.add(profilesButton());
+                    } else if (Profiles.hasPresets(config.modId())) {
+                        top.add(presetRow(config));
+                    }
+                    groups.add(top.build());
                 }
                 for (AtmosConfig.Group group : page.groups()) {
                     OptionGroup built = group(config, page.key(), group);
@@ -261,6 +332,11 @@ public final class OptionsPage {
                 + "server its owner sets them in config/Atmosphera/" + config.modId() + "-server.toml."
                 : rows.isEmpty() ? "" : "Click to show or hide the " + rows.size() + " settings in this group.";
         OptionGroup.Builder builder = OptionGroup.createBuilder();
+        if (group.alwaysOpen()) {
+            builder.add(subheadingRow(groupTitle(config, group).getString()));
+            rows.forEach(builder::add);
+            return builder.build();
+        }
         builder.add(groupHeader(id, groupTitle(config, group), tooltip, config, master));
         for (OptionImpl<Object, ?> row : rows) {
             builder.add(bound(row, id));
@@ -290,8 +366,8 @@ public final class OptionsPage {
             case RECOMPILE -> OptionImpact.MEDIUM;
             case REMESH -> OptionImpact.HIGH;
         };
-        return OptionImpl.createBuilder(boolean.class, STORAGE)
-                .setName(name)
+        return row(OptionImpl.createBuilder(boolean.class, STORAGE)
+                .setName(name).setEnabledPredicate(OptionsPage::unlocked)
                 .setTooltip(fullTooltip)
                 .setControl(opt -> new GroupHeaderControl(opt, groupId, name, master != null))
                 .setImpact(impact)
@@ -300,7 +376,7 @@ public final class OptionsPage {
                         master.set(value);
                     }
                 }, data -> master != null && master.get())
-                .build();
+                .build());
     }
 
     /** A heading inside a group: a label row that cannot be changed. */
@@ -358,8 +434,14 @@ public final class OptionsPage {
         return active;
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     private static OptionImpl<Object, ?> control(AtmosConfig config, AtmosOption<?> option) {
+        OptionImpl<Object, ?> made = makeControl(config, option);
+        ROWS.add(made);
+        return made;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static OptionImpl<Object, ?> makeControl(AtmosConfig config, AtmosOption<?> option) {
         AtmosFeature feature = featureFor(config, option);
         Component name = feature == null ? option.displayName()
                 : LiveText.of(() -> option.displayName().getString() + (feature.isEnabled() && !feature.isActive() ? " (off)" : ""));
@@ -377,19 +459,29 @@ public final class OptionsPage {
         switch (option.control) {
             case TOGGLE -> {
                 AtmosOption<Boolean> o = (AtmosOption<Boolean>) option;
+                if (o.moduleId != null) {
+                    Component label = withIcon(o.moduleId, LiveText.of(() -> HomeOptions.moduleText(o)));
+                    return OptionImpl.createBuilder(boolean.class, STORAGE).setName(label).setTooltip(tooltip)
+                            .setControl(opt -> new RowControl(opt, label, null)).setImpact(impact)
+                            .setEnabledPredicate(OptionsPage::unlocked)
+                            .setBinding((data, v) -> o.set(v), data -> o.get()).build();
+                }
                 return OptionImpl.createBuilder(boolean.class, STORAGE).setName(name).setTooltip(tooltip)
+                        .setEnabledPredicate(OptionsPage::unlocked)
                         .setControl(TickBoxControl::new).setImpact(impact)
                         .setBinding((data, v) -> o.set(v), data -> o.get()).setFlags(new OptionFlag[0]).build();
             }
             case SLIDER -> {
                 AtmosOption<Integer> o = (AtmosOption<Integer>) option;
                 return OptionImpl.createBuilder(int.class, STORAGE).setName(name).setTooltip(tooltip)
+                        .setEnabledPredicate(OptionsPage::unlocked)
                         .setControl(opt -> new SliderControl(opt, o.min, o.max, o.step, ControlValueFormatter.number()))
                         .setImpact(impact).setBinding((data, v) -> o.set(v), data -> o.get()).build();
             }
             case PERCENT -> {
                 AtmosOption<Double> o = (AtmosOption<Double>) option;
                 return OptionImpl.createBuilder(int.class, STORAGE).setName(name).setTooltip(tooltip)
+                        .setEnabledPredicate(OptionsPage::unlocked)
                         .setControl(opt -> new SliderControl(opt, o.min, o.max, o.step, ControlValueFormatter.percentage()))
                         .setImpact(impact)
                         .setBinding((data, v) -> o.set(v / 100.0), data -> (int) Math.round(o.get() * 100.0)).build();
@@ -398,6 +490,7 @@ public final class OptionsPage {
                 AtmosOption o = option;
                 Class enumClass = option.enumClass;
                 return OptionImpl.createBuilder(enumClass, STORAGE).setName(name).setTooltip(tooltip)
+                        .setEnabledPredicate(OptionsPage::unlocked)
                         .setControl(opt -> new CyclingControl((OptionImpl) opt, enumClass, valueNames(config.modId(), enumClass)))
                         .setImpact(impact)
                         .setBinding((data, v) -> o.set(v), data -> o.get()).build();

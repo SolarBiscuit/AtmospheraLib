@@ -2,6 +2,7 @@ package com.solarbiscuit.atmosphera.lib.gpu;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
+import com.solarbiscuit.atmosphera.lib.client.AtmosClient;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL13C;
@@ -39,9 +40,14 @@ public final class RenderTargets {
 
     private static int colorFbo;
     private static int colorFboTexture;
+    private static int colorFboWidth;
+    private static int colorFboHeight;
     private static Scene cached;
     private static int cachedMainWidth;
     private static int cachedMainHeight;
+    private static int cachedMainColor;
+    private static int cachedMainDepth;
+    private static long cachedFrame;
 
     private RenderTargets() {
     }
@@ -54,16 +60,26 @@ public final class RenderTargets {
         return new Target(owner, Math.max(1, divisor), internalFormat, linear);
     }
 
-    /** The framebuffer bound for drawing now, with its attachments (cached until it or the window size changes). */
+    /**
+     * The framebuffer bound for drawing now, with its attachments. Cached until it, the window size or (0.16.1) the main
+     * target's textures change: a target rebuilt at the same size (a stencil buffer turned on, another mod) kept its
+     * framebuffer id, and passes went on with the deleted textures. Another mod's framebuffer is asked once a frame.
+     */
     public static Scene scene() {
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         int fbo = AtmosGl.getInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
         if (cached != null && cached.framebuffer() == fbo && main.width == cachedMainWidth
-                && main.height == cachedMainHeight) {
+                && main.height == cachedMainHeight && main.getColorTextureId() == cachedMainColor
+                && main.getDepthTextureId() == cachedMainDepth
+                && (fbo == main.frameBufferId || fbo == 0 || cachedFrame == AtmosClient.frame())) {
             return cached;
         }
+        Scene before = cached;
         cachedMainWidth = main.width;
         cachedMainHeight = main.height;
+        cachedMainColor = main.getColorTextureId();
+        cachedMainDepth = main.getDepthTextureId();
+        cachedFrame = AtmosClient.frame();
         if (fbo == 0) {
             cached = new Scene(0, 0, 0, 0, 0, false);
             AtmospheraLib.LOGGER.warn("Post passes: the world is drawn straight to the window (framebuffer 0); "
@@ -71,7 +87,7 @@ public final class RenderTargets {
             return cached;
         }
         int previousRead = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
-        GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, fbo);
+        GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, fbo);
         int depthType = attachment(GL30C.GL_DEPTH_ATTACHMENT, GL30C.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
         int depthName = attachment(GL30C.GL_DEPTH_ATTACHMENT, GL30C.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
         if (depthType == GL11C.GL_NONE) {
@@ -80,7 +96,7 @@ public final class RenderTargets {
         }
         int colorType = attachment(GL30C.GL_COLOR_ATTACHMENT0, GL30C.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
         int colorName = attachment(GL30C.GL_COLOR_ATTACHMENT0, GL30C.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
-        GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, previousRead);
+        GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, previousRead);
 
         int depth = depthType == GL11C.GL_TEXTURE ? depthName : 0;
         int color = colorType == GL11C.GL_TEXTURE ? colorName : 0;
@@ -91,19 +107,22 @@ public final class RenderTargets {
         int previousUnit = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE15);
         if (color != 0) {
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, color);
+            GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, color);
             width = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_WIDTH);
             height = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_HEIGHT);
         }
         if (depth != 0) {
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, depth);
+            GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, depth);
             depthFormat = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_INTERNAL_FORMAT);
             compare = GL11C.glGetTexParameteri(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_MODE);
         }
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, 0);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, 0);
         GL13C.glActiveTexture(previousUnit);
 
         cached = new Scene(fbo, depth, color, width, height, fbo == main.frameBufferId);
+        if (cached.equals(before)) {
+            return cached;
+        }
         AtmospheraLib.LOGGER.info("Post passes draw into framebuffer {}{} ({}x{}): depth {} 0x{} compare 0x{}, colour {}; "
                         + "main target is framebuffer {} ({}x{}, depth {}, colour {})", fbo, cached.isMain() ? " (main)" : "",
                 width, height, depthType == GL11C.GL_TEXTURE ? "texture " + depthName : "type 0x" + Integer.toHexString(depthType),
@@ -125,13 +144,16 @@ public final class RenderTargets {
             colorFbo = GpuResources.framebuffer("scene colour (no depth)");
         }
         // Read and draw, so the scene framebuffer (whose depth the pass samples) is not left bound for reading.
-        GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, colorFbo);
+        GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, colorFbo);
         // Attached again every time: a window resize deletes the main target's textures and creates new ones that
         // usually get the same ids, but this framebuffer would keep drawing into the deleted (invisible) one.
         GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D,
                 scene.colorTexture(), 0);
-        if (scene.colorTexture() != colorFboTexture) {
+        // 0.16.1: checked again after a resize too (the new texture usually has the old one's id).
+        if (scene.colorTexture() != colorFboTexture || scene.width() != colorFboWidth || scene.height() != colorFboHeight) {
             colorFboTexture = scene.colorTexture();
+            colorFboWidth = scene.width();
+            colorFboHeight = scene.height();
             int status = GL30C.glCheckFramebufferStatus(GL30C.GL_DRAW_FRAMEBUFFER);
             if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
                 AtmospheraLib.LOGGER.warn("Scene colour framebuffer incomplete: 0x{}", Integer.toHexString(status));
@@ -270,7 +292,7 @@ public final class RenderTargets {
 
         /** Binds the framebuffer (read and draw, see {@link #bindColorOnly}) and sets the viewport. */
         public void bindWrite() {
-            GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
+            GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
             GL11C.glViewport(0, 0, width, height);
         }
 

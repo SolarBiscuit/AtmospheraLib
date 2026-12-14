@@ -88,10 +88,12 @@ public final class GlStateSnapshot {
         GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
         GL11C.glDisable(GL11C.GL_STENCIL_TEST);
         GL11C.glColorMask(true, true, true, true);
+        PerfCounters.state(7);
         return s;
     }
 
     public void restore() {
+        PerfCounters.state(16);
         GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
         GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer);
         GL20C.glUseProgram(program);

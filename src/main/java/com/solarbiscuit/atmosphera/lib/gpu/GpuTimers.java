@@ -49,9 +49,16 @@ public final class GpuTimers {
         if (enabled) {
             SECTIONS.computeIfAbsent(section, Section::new).mark(0);
         }
+        // 0.13.14: the measurement build's CPU/draw counters use the same sections.
+        if (PerfCounters.enabled) {
+            PerfCounters.begin(section);
+        }
     }
 
     public static void end(String section) {
+        if (PerfCounters.enabled) {
+            PerfCounters.end(section);
+        }
         if (enabled) {
             Section s = SECTIONS.get(section);
             if (s != null) {

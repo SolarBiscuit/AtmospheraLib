@@ -6,6 +6,7 @@ import com.solarbiscuit.atmosphera.lib.client.LibConfig;
 import com.solarbiscuit.atmosphera.lib.compat.ShaderPackState;
 import com.solarbiscuit.atmosphera.lib.feature.AtmosFeature;
 import com.solarbiscuit.atmosphera.lib.gpu.FrameUniforms;
+import com.solarbiscuit.atmosphera.lib.gpu.GlCalls;
 import com.solarbiscuit.atmosphera.lib.gpu.GlslPrograms;
 import com.solarbiscuit.atmosphera.lib.gpu.GpuResources;
 import com.solarbiscuit.atmosphera.lib.gpu.GpuTimers;
@@ -151,12 +152,12 @@ public final class DhSurfacePass {
                 return;
             }
             // 1: DH's colour -> the copy
-            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer);
-            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, copyFramebuffer);
+            GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer);
+            GlCalls.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, copyFramebuffer);
             GL30C.glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, 0, copyWidth, copyHeight,
                     GL11C.GL_COLOR_BUFFER_BIT, GL11C.GL_NEAREST);
             // 2: the pass, from the copy into DH's colour
-            GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, readFramebuffer);
+            GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, readFramebuffer);
             GL11C.glViewport(0, 0, copyWidth, copyHeight);
             GL11C.glDisable(GL11C.GL_BLEND);
             GL11C.glDisable(GL11C.GL_DEPTH_TEST);
@@ -166,7 +167,7 @@ public final class DhSurfacePass {
             GL11C.glDisable(GL11C.GL_STENCIL_TEST);
             GL11C.glColorMask(true, true, true, true);
             FrameUniforms.update(frame);
-            GL20C.glUseProgram(program);
+            GlCalls.useProgram(program);
             bind(COLOUR_UNIT, copyTexture);
             bind(DEPTH_UNIT, depth);
             GL20C.glUniform1i(uColour, COLOUR_UNIT);
@@ -182,7 +183,7 @@ public final class DhSurfacePass {
                 GL20C.glUniform1i(uSamplers[i], SAMPLER_UNITS[i]);
             }
             try (MemoryStack stack = MemoryStack.stackPush()) {
-                GL20C.glUniformMatrix4fv(uInvViewProj, false, INV_VIEW_PROJ.get(stack.mallocFloat(16)));
+                GL20C.glUniformMatrix4fv(uInvViewProj, false, com.solarbiscuit.atmosphera.lib.gpu.GlScratch.mat4(INV_VIEW_PROJ));
             }
             GlslPrograms.drawFullscreen();
             runs++;
@@ -194,14 +195,14 @@ public final class DhSurfacePass {
 
     private static void bind(int unit, int texture) {
         GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, texture);
         GL33C.glBindSampler(unit, 0);
     }
 
     /** The copy texture and the two framebuffers, matching DH's colour texture (size and format). */
     private static boolean prepareCopy(int colour) {
         GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + COLOUR_UNIT);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, colour);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, colour);
         int width = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_WIDTH);
         int height = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_HEIGHT);
         int format = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_TEXTURE_INTERNAL_FORMAT);
@@ -212,20 +213,21 @@ public final class DhSurfacePass {
             readFramebuffer = GpuResources.framebuffer("DH surface (DH colour)");
             copyFramebuffer = GpuResources.framebuffer("DH surface (copy)");
         }
-        if (copyTexture == 0 || width != copyWidth || height != copyHeight || format != copyFormat) {
+        boolean resized = copyTexture == 0 || width != copyWidth || height != copyHeight || format != copyFormat;
+        if (resized) {
             if (copyTexture != 0) {
                 GpuResources.deleteTexture(copyTexture);
             }
             copyTexture = GpuResources.texture("DH surface colour copy");
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, copyTexture);
-            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, format, width, height, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE,
+            GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, copyTexture);
+            GlCalls.texImage2D(GL11C.GL_TEXTURE_2D, 0, format, width, height, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE,
                     (java.nio.ByteBuffer) null);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
             copyWidth = width;
             copyHeight = height;
             copyFormat = format;
-            GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, copyFramebuffer);
+            GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, copyFramebuffer);
             GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D,
                     copyTexture, 0);
             if (GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
@@ -233,10 +235,12 @@ public final class DhSurfacePass {
                 return false;
             }
         }
-        if (colour != sourceColour) {
+        // 0.16.1: attached again every time: after a resize DH's new colour texture usually has the old one's id, and this
+        // framebuffer kept the deleted one (a copy of, and drawing into, a texture of another size).
+        GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, readFramebuffer);
+        GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, colour, 0);
+        if (colour != sourceColour || resized) {
             sourceColour = colour;
-            GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, readFramebuffer);
-            GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, colour, 0);
             if (GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
                 fail("DH's colour texture cannot be drawn into");
                 return false;
@@ -266,7 +270,7 @@ public final class DhSurfacePass {
 
     /**
      * The pass's fragment text for the active features (vertex: {@link GlslPrograms#FULLSCREEN_VERTEX}). Public for
-     * the offline GLSL check ({@code tools/voxy-glsl-check}).
+     * the offline GLSL check ({@code tools/common/voxy-glsl-check}).
      */
     public static String fragmentSource() {
         StringBuilder defines = new StringBuilder();
@@ -345,13 +349,13 @@ public final class DhSurfacePass {
     private static void restore() {
         for (int i = 0; i < savedCount; i++) {
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + SAVED_UNITS[i]);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, SAVED_TEXTURES[i]);
+            GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, SAVED_TEXTURES[i]);
             GL33C.glBindSampler(SAVED_UNITS[i], SAVED_SAMPLERS[i]);
         }
         GL13C.glActiveTexture(savedActive);
-        GL20C.glUseProgram(savedProgram);
-        GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, savedDraw);
-        GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, savedRead);
+        GlCalls.useProgram(savedProgram);
+        GlCalls.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, savedDraw);
+        GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, savedRead);
         GL11C.glViewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
         set(GL11C.GL_BLEND, savedBlend);
         set(GL11C.GL_DEPTH_TEST, savedDepthTest);

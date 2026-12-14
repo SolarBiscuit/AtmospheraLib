@@ -104,9 +104,9 @@ public final class AtmosFeature {
         return uses.contains(use);
     }
 
-    /** The feature's own switch (config), ignoring suppression. */
+    /** The feature's own switch (config) and its mod's (0.15.0, {@link AtmosModules}), ignoring suppression. */
     public boolean isEnabled() {
-        return enabled.getAsBoolean();
+        return AtmosModules.enabled(ownerModId) && enabled.getAsBoolean();
     }
 
     public boolean respectsOverlap() {

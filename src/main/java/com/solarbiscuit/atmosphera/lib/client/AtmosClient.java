@@ -109,6 +109,9 @@ public final class AtmosClient {
         MinecraftForge.EVENT_BUS.addListener(AtmosClient::renderStage);
         MinecraftForge.EVENT_BUS.addListener((RegisterClientCommandsEvent e) -> StatusCommand.register(e.getDispatcher()));
         MinecraftForge.EVENT_BUS.addListener(AtmosClient::debugText);
+        if (DevFlags.CAMERA_SWEEP != null) {
+            MinecraftForge.EVENT_BUS.addListener(StatusCommand::sweep);
+        }
         MinecraftForge.EVENT_BUS.addListener(AtmosClient::shutdown);
         // Column field (0.5.0): client chunks and logins (block-state ids are reassigned per server).
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.level.ChunkEvent.Load e) -> {
@@ -133,6 +136,9 @@ public final class AtmosClient {
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.level.LevelEvent.Unload e) -> {
             if (e.getLevel().isClientSide()) {
                 leaveLevel();
+                // 0.16.0: what every mod still holds once the level is let go.
+                com.solarbiscuit.atmosphera.lib.gpu.MemoryReport.worldLeft(
+                        e.getLevel() instanceof net.minecraft.world.level.Level level ? level.dimension().location().toString() : "?");
             }
         });
         if (AtmosCompat.hasSodiumPort()) {
@@ -153,6 +159,7 @@ public final class AtmosClient {
         }
         AtmosState.addListener((state, tier) -> {
             GpuTimers.setEnabled(LibConfig.gpuTimers.get());
+            com.solarbiscuit.atmosphera.lib.gpu.PerfCounters.setEnabled(LibConfig.perfCounters.get());
             ShaderPatcher.setDumpShaders(LibConfig.dumpShaders.get());
         });
     }
@@ -181,6 +188,8 @@ public final class AtmosClient {
     private static void reloadListeners(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener((ResourceManagerReloadListener) manager -> {
             PackProfiles.reload(manager);
+            com.solarbiscuit.atmosphera.lib.options.Profiles.reload(manager);
+            com.solarbiscuit.atmosphera.lib.options.AtmosConfig.holdLock();
             AtmosState.requestRefresh();
         });
     }
@@ -225,8 +234,19 @@ public final class AtmosClient {
         }
     }
 
+    /**
+     * 0.15.0: true once the shutdown clean-up ran. Minecraft keeps drawing frames while it saves the world after that; the
+     * post passes, scene copies and feature textures stay off then, as their GL objects are gone (each frame logged
+     * GL errors). Any thread.
+     */
+    public static boolean stopped() {
+        return stopped;
+    }
+
+    private static volatile boolean stopped;
+
     private static void skyStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY || stopped) {
             return;
         }
         startFrame();
@@ -236,7 +256,10 @@ public final class AtmosClient {
     /** The frame's start, at AFTER_SKY (moved from renderStage in 0.7.2; same order of work). */
     private static void startFrame() {
         frame++;
+        com.solarbiscuit.atmosphera.lib.options.AtmosOption.invalidateAll();
+        com.solarbiscuit.atmosphera.lib.wind.Wind.newFrame();
         GpuTimers.newFrame();
+        com.solarbiscuit.atmosphera.lib.gpu.PerfCounters.newFrame();
         com.solarbiscuit.atmosphera.lib.gpu.AtmosGl.newFrame();
         com.solarbiscuit.atmosphera.lib.gpu.TerrainSamplers.resolve();
         com.solarbiscuit.atmosphera.lib.world.ColumnField.frame(frame);
@@ -249,6 +272,9 @@ public final class AtmosClient {
     }
 
     private static void renderStage(RenderLevelStageEvent event) {
+        if (stopped) {
+            return;
+        }
         RenderLevelStageEvent.Stage stage = event.getStage();
         // AFTER_SKY (the frame's start and the SKY stage) is handled by skyStage, at high priority.
         if (stage == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
@@ -278,7 +304,7 @@ public final class AtmosClient {
      */
     public static void runFinal() {
         PostPasses.Stage stage = PostPasses.Stage.FINAL;
-        if (finalFrame == frame && finalCamera != null && PostPasses.count() > 0 && PostPasses.anyActive(stage)) {
+        if (!stopped && finalFrame == frame && finalCamera != null && PostPasses.count() > 0 && PostPasses.anyActive(stage)) {
             PostPasses.Context context = POST_CONTEXTS[stage.ordinal()].set(FINAL_PROJECTION, FINAL_VIEW, finalPartial,
                     finalCamera);
             PostPasses.run(stage, context);
@@ -308,7 +334,7 @@ public final class AtmosClient {
      */
     public static void runBeforeTranslucent(org.joml.Matrix4fc projection, org.joml.Matrix4fc modelView) {
         PostPasses.Stage stage = PostPasses.Stage.BEFORE_TRANSLUCENT;
-        if (PostPasses.count() > 0 && PostPasses.anyActive(stage)) {
+        if (!stopped && PostPasses.count() > 0 && PostPasses.anyActive(stage)) {
             net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
             PostPasses.Context context = POST_CONTEXTS[stage.ordinal()].set(projection, modelView, mc.getFrameTime(),
                     mc.gameRenderer.getMainCamera().getPosition());
@@ -326,11 +352,14 @@ public final class AtmosClient {
     }
 
     private static void shutdown(GameShuttingDownEvent event) {
+        stopped = true;
         try {
             SceneTextures.deleteAll();
             com.solarbiscuit.atmosphera.lib.world.ColumnField.release();
             FrameUniforms.delete();
             GpuTimers.deleteAll();
+            com.solarbiscuit.atmosphera.lib.gpu.PerfCounters.deleteAll();
+            com.solarbiscuit.atmosphera.lib.gpu.MemoryReport.shutdown();
             GpuResources.deleteAll();
         } catch (RuntimeException e) {
             AtmospheraLib.LOGGER.debug("GL cleanup at shutdown skipped: {}", e.toString());

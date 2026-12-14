@@ -150,16 +150,53 @@ public final class ShaderSnippets {
         return false;
     }
 
-    /** Features with a snippet at one of the hooks, whether active or not. */
-    public static synchronized java.util.Set<AtmosFeature> featuresAt(ShaderHook... hooks) {
-        java.util.Set<AtmosFeature> out = new java.util.LinkedHashSet<>();
-        for (Snippet s : SNIPPETS) {
-            for (ShaderHook hook : hooks) {
-                if (s.hook() == hook) {
+    /**
+     * Features with a snippet at one of the hooks, whether active or not (snippet order; read-only). 0.14.0 (PF-LIB-9):
+     * after {@link #freeze} each hook combination is computed once and kept, without the lock (NeoVoxy asks every frame
+     * through {@code animationRefreshHz}, DH twice a frame); before, a new set under the class lock per call.
+     */
+    public static java.util.Set<AtmosFeature> featuresAt(ShaderHook... hooks) {
+        int mask = 0;
+        for (ShaderHook hook : hooks) {
+            mask |= 1 << hook.ordinal();
+        }
+        return featuresAt(mask);
+    }
+
+    /** {@link #featuresAt(ShaderHook...)} for two hooks, without a varargs array (per-frame callers). */
+    public static java.util.Set<AtmosFeature> featuresAt(ShaderHook first, ShaderHook second) {
+        return featuresAt(1 << first.ordinal() | 1 << second.ordinal());
+    }
+
+    private static java.util.Set<AtmosFeature> featuresAt(int mask) {
+        java.util.Set<AtmosFeature>[] cache = featureSets;
+        if (cache != null) {
+            java.util.Set<AtmosFeature> set = cache[mask];
+            if (set != null) {
+                return set;
+            }
+        }
+        synchronized (ShaderSnippets.class) {
+            java.util.Set<AtmosFeature> out = new java.util.LinkedHashSet<>();
+            for (Snippet s : SNIPPETS) {
+                if ((mask & 1 << s.hook().ordinal()) != 0) {
                     out.add(s.feature());
                 }
             }
+            java.util.Set<AtmosFeature> set = java.util.Collections.unmodifiableSet(out);
+            if (frozen) {
+                if (featureSets == null) {
+                    @SuppressWarnings("unchecked")
+                    java.util.Set<AtmosFeature>[] made = new java.util.Set[1 << ShaderHook.values().length];
+                    featureSets = made;
+                }
+                // a benign race: another thread may store an equal set for the same mask
+                featureSets[mask] = set;
+            }
+            return set;
         }
-        return out;
     }
+
+    /** 0.14.0: {@link #featuresAt} per hook mask once frozen (the snippet list no longer changes). */
+    private static volatile java.util.Set<AtmosFeature>[] featureSets;
 }

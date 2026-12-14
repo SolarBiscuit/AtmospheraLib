@@ -11,7 +11,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 /**
- * The synoptic cloud field's data contract (0.11.9; {@code docs/roadmap/STRATOS-SYNOPTIC-FIELD.md}). A weather mod
+ * The synoptic cloud field's data contract (0.11.9; {@code docs/Stratos/STRATOS-SYNOPTIC-FIELD.md}). A weather mod
  * (Stratos) simulates a coarse 2D field of slow cloud quantities on the server and sends each player a window of it as
  * a {@link Snapshot} every few seconds; a sky mod (Atmosphera) renders the clouds from the two latest snapshots. The
  * library only carries the data: nothing here simulates or renders.

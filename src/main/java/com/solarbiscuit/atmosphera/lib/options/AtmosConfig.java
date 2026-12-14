@@ -64,6 +64,7 @@ public final class AtmosConfig {
         private final List<Object> entries = new ArrayList<>();
         private AtmosOption<Boolean> master;
         private boolean server;
+        private boolean alwaysOpen;
 
         Group(String key, String title, boolean atEnd) {
             this.key = key;
@@ -96,6 +97,11 @@ public final class AtmosConfig {
         /** A server-side group (shown only to the host of a singleplayer or LAN world). */
         public boolean server() {
             return server;
+        }
+
+        /** 0.15.0: a plain heading instead of a dropdown; its rows are always shown. */
+        public boolean alwaysOpen() {
+            return alwaysOpen;
         }
 
         /** Options in this group, the master first. */
@@ -230,6 +236,13 @@ public final class AtmosConfig {
         return subheading(null, null);
     }
 
+    /** 0.15.0: the current group is always open (see {@link Group#alwaysOpen}). */
+    AtmosConfig keepOpen() {
+        ensureGroup();
+        currentGroup.alwaysOpen = true;
+        return this;
+    }
+
     /** A heading row inside the current group (0.10.0); {@code null} title draws a gap. */
     public AtmosConfig subheading(String key, String headingTitle) {
         ensureGroup();
@@ -360,6 +373,36 @@ public final class AtmosConfig {
         return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.LIST, 0, 0, 1, null, value));
     }
 
+    /** A plain string (0.15.0). TOML only: it is not shown in the settings screens. */
+    public AtmosOption<String> text(String key, String defaultValue, ChangeTier tier, String name, String tooltip) {
+        ForgeConfigSpec.ConfigValue<String> value = builder.comment(tooltip + " (Set in this file only.)")
+                .define(key, defaultValue, v -> v instanceof String);
+        return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.TEXT, 0, 0, 1, null, value));
+    }
+
+    /** 0.15.0: a whole-mod switch (its row shows the mod's icon, version and status). */
+    public AtmosOption<Boolean> moduleSwitch(String modId, String name, String tooltip) {
+        AtmosOption<Boolean> option = toggle(modId, true, ChangeTier.LIVE, name, tooltip);
+        option.moduleId = modId;
+        return option;
+    }
+
+    /** 0.15.0: the option at a path ({@code section.key}), or null. */
+    AtmosOption<?> option(String path) {
+        for (AtmosOption<?> option : options) {
+            if (option.path.equals(path)) {
+                return option;
+            }
+        }
+        return null;
+    }
+
+    /** 0.15.0: whether the file's rules (range, kind) accept a value for a path. */
+    boolean accepts(String path, Object typed) {
+        Object rule = spec == null ? null : spec.get(List.of(path.split("\\.")));
+        return !(rule instanceof ForgeConfigSpec.ValueSpec valueSpec) || valueSpec.test(typed);
+    }
+
     public <E extends Enum<E>> AtmosOption<E> choice(String key, E defaultValue, ChangeTier tier, String name, String tooltip) {
         ForgeConfigSpec.EnumValue<E> value = builder.comment(comment(tooltip)).defineEnum(key, defaultValue);
         return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.CYCLE, 0, 0, 1,
@@ -444,12 +487,14 @@ public final class AtmosConfig {
             if (event.getConfig().getSpec() == spec) {
                 modConfig = event.getConfig();
                 lastModified = lastModified();
+                AtmosOption.invalidateAll();
             }
         });
         // Edits to the TOML while the game runs, when Forge's watcher notices them (on its own thread).
         modBus.addListener((ModConfigEvent.Reloading event) -> {
             if (event.getConfig().getSpec() == spec) {
                 lastModified = lastModified();
+                AtmosOption.invalidateAll();
                 Minecraft.getInstance().execute(AtmosState::refreshNow);
             }
         });
@@ -522,6 +567,12 @@ public final class AtmosConfig {
 
     /** Writes the files edited in the GUI and applies the changes (render thread). */
     public static void saveAndApply() {
+        Profiles.enforceLock(); // 0.15.0: a locked profile's values win over whatever was just set
+        saveDirty();
+        AtmosState.refreshNow();
+    }
+
+    private static void saveDirty() {
         for (AtmosConfig config : all()) {
             if (config.dirty) {
                 config.dirty = false;
@@ -548,7 +599,13 @@ public final class AtmosConfig {
                 }
             }
         }
-        AtmosState.refreshNow();
+    }
+
+    /** 0.15.0: after the files or the presets were read: a locked profile's values go back, and into the files. */
+    public static void holdLock() {
+        if (Profiles.enforceLock()) {
+            saveDirty();
+        }
     }
 
     /**
@@ -560,6 +617,9 @@ public final class AtmosConfig {
         boolean reloaded = false;
         for (AtmosConfig config : all()) {
             reloaded |= config.poll(false);
+        }
+        if (reloaded) {
+            holdLock();
         }
         return reloaded;
     }
@@ -575,6 +635,7 @@ public final class AtmosConfig {
                 count++;
             }
         }
+        holdLock();
         return count;
     }
 
@@ -595,6 +656,7 @@ public final class AtmosConfig {
                     lastModified = lastModified();
                 }
                 spec.afterReload();
+                AtmosOption.invalidateAll();
                 if (!force) {
                     AtmospheraLib.LOGGER.info("Reloaded {} after it was edited.", modConfig.getFileName());
                 }

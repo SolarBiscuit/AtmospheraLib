@@ -26,11 +26,16 @@ public final class ShaderLibrary {
             // Rain rings: stateless, one ring per half-block cell in two offset layers. A hash picks each cell's
             // centre, start and rate (2400-3599 rings per hour, whole cycles, so the hourly wrap never jumps); the
             // radius grows and the ring fades. Returns the slope (d/dx, d/dz) at a world position.
-            vec2 atmos_rainRings(vec2 atmosXZ) {
+            // 0.13.13: atmosKeep is the share of cells that ring (1 = all, as before); a hash of the cell decides, so
+            // the rings that stay are the same ones every frame.
+            vec2 atmos_rainRings(vec2 atmosXZ, float atmosKeep) {
                 vec2 atmosSum = vec2(0.0);
                 for (int atmosL = 0; atmosL < 2; atmosL++) {
                     vec2 atmosQ = atmosXZ * 2.0 + vec2(0.5 * float(atmosL));
                     vec2 atmosCell = floor(atmosQ);
+                    if (atmos_hash22(atmosCell + vec2(37.0 + 5.0 * float(atmosL), 53.0)).x >= atmosKeep) {
+                        continue;
+                    }
                     vec2 atmosF = fract(atmosQ);
                     vec2 atmosH = atmos_hash22(atmosCell + vec2(float(atmosL) * 71.0, 0.0));
                     vec2 atmosCtr = 0.3 + 0.4 * atmos_hash22(atmosCell + vec2(13.0, 29.0 + float(atmosL)));
@@ -44,6 +49,28 @@ public final class ShaderLibrary {
                     atmosSum += atmosR / max(atmosD, 1e-3) * (atmosBump * atmosFade * 0.35);
                 }
                 return atmosSum;
+            }
+            vec2 atmos_rainRings(vec2 atmosXZ) {
+                return atmos_rainRings(atmosXZ, 2.0);
+            }
+            // 0.15.0: the sun's mirror image: how much of the drawn sun (atmos_SunDir, atmos_SunDisc) a unit direction
+            // reflected off a surface meets, 0-1. A limb-darkened disc with a small corona, as a sky mod draws it.
+            // atmosRough (radians) is the spread of the surface's normals inside a pixel: the image widens by it and
+            // dims, so the light stays the same and fine waves far away do not sparkle.
+            float atmos_sunMirror(vec3 atmosDir, float atmosRough) {
+                float atmosAng = length(atmosDir - atmos_SunDir.xyz);
+                float atmosR2 = atmos_SunDisc.x * atmos_SunDisc.x;
+                float atmosW2 = atmosR2 + atmosRough * atmosRough;
+                float atmosW = sqrt(atmosW2);
+                if (atmosAng > atmosW * 6.0) {
+                    return 0.0;
+                }
+                float atmosX = atmosAng / atmosW;
+                float atmosMu = sqrt(max(1.0 - atmosX * atmosX, 0.0));
+                float atmosEdge = 1.0 - smoothstep(0.85, 1.1, atmosX);
+                float atmosLimb = (1.0 - 0.45 * (1.0 - atmosMu)) * atmosEdge;
+                float atmosCorona = exp(-max(atmosX - 1.0, 0.0) * 1.43) * 0.35 * (1.0 - smoothstep(4.5, 6.0, atmosX));
+                return max(atmosLimb, atmosCorona) * (atmosR2 / atmosW2);
             }
             """;
 

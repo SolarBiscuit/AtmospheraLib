@@ -191,6 +191,7 @@ public final class AtmosState {
 
     private static synchronized void refresh(boolean reloadPending) {
         List<AtmosFeature> features = FeatureRegistry.all();
+        List<String> toggled = com.solarbiscuit.atmosphera.lib.feature.AtmosModules.update(); // 0.15.0: whole mods
         OverlapGuard.Environment env = OverlapGuard.Environment.probe();
         boolean[] active = new boolean[features.size()];
         String[] reasons = new String[features.size()];
@@ -259,6 +260,7 @@ public final class AtmosState {
                 AtmospheraLib.LOGGER.error("Atmosphera refresh listener failed", e);
             }
         }
+        com.solarbiscuit.atmosphera.lib.feature.AtmosModules.fire(toggled);
         if (reloadPending || applied == ChangeTier.LIVE) {
             return;
         }
@@ -296,11 +298,11 @@ public final class AtmosState {
             if (before != null) {
                 AtmospheraLib.LOGGER.info("[Atmosphera] {} is active again.", feature.id());
             }
-        } else if ("off in config".equals(after) || "config not loaded yet".equals(after)) {
+        } else if (OverlapGuard.MODULE_OFF.equals(after) || "off in config".equals(after) || "config not loaded yet".equals(after)) {
             AtmospheraLib.LOGGER.info("[Atmosphera] {} is off ({}).", feature.id(), after);
         } else if (OverlapGuard.isOverlapReason(after)) {
             AtmospheraLib.LOGGER.warn("[Atmosphera] {} disabled: {}. Turn that effect off there, or switch off this "
-                    + "feature's switch under \"Defer to shaderpacks and other mods\" (Video Settings, Atmosphera page) to force it on.", feature.id(), after);
+                    + "feature's switch under \"Defer to shaderpacks and other mods\" (Video Settings, Atmosphera Home) to force it on.", feature.id(), after);
         } else {
             AtmospheraLib.LOGGER.warn("[Atmosphera] {} disabled: {}.", feature.id(), after);
         }

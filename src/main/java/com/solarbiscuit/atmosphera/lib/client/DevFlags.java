@@ -57,14 +57,33 @@ public final class DevFlags {
      */
     public static final boolean RIPPLE_LOG;
     /**
+     * Test of motion artefacts ({@code camera_sweep=FROM:TO:DEG_PER_S}, 0.14.1): from FROM to TO seconds after joining,
+     * the rendered camera yaw sweeps back and forth 35 degrees either side at DEG_PER_S, changed every frame (a
+     * command teleport turns once per tick, so temporal passes settle between turns and hide what mouse look shows).
+     * Null when unset.
+     */
+    public static final float[] CAMERA_SWEEP;
+    /**
      * Test of the LOD cloud shade ({@code lod_cloud_debug=1|2}, 0.13.4): LOD fragments that run the plain cloud shade
      * show its inputs instead. 1: red cloud transmittance, green direct-sun share (sky squared times facing), blue 1
      * while no map is published; 2: red sky light, green facing, blue geometric normal y (0.5 = level). 0 = off.
      */
     public static final int LOD_CLOUD_DEBUG;
+    /**
+     * Test of the profiles ({@code profile_test=S:action:name,...}, 0.15.0): S seconds into the first world, {@code preset}
+     * (low, medium, high for every mod), {@code save} or {@code load} (a custom profile), as the screens do. Empty = off.
+     */
+    public static final String PROFILE_TEST;
+
+    private static final Properties FILE = new Properties();
+
+    /** 0.15.0: any other property of the dev file, for A/B tests inside one mod; {@code def} when it is not set. */
+    public static String text(String key, String def) {
+        return FILE.getProperty(key, def).trim();
+    }
 
     static {
-        Properties file = new Properties();
+        Properties file = FILE;
         Path path = AtmosPaths.file("atmospheralib-dev.properties");
         if (Files.exists(path)) {
             try (Reader reader = Files.newBufferedReader(path)) {
@@ -80,6 +99,7 @@ public final class DevFlags {
             cloudDebug = 0;
         }
         LOD_CLOUD_DEBUG = cloudDebug;
+        PROFILE_TEST = file.getProperty("profile_test", "").trim();
         DEBUG_FEATURES = Boolean.getBoolean("atmospheralib.debugFeatures")
                 || Boolean.parseBoolean(file.getProperty("debug_features", "false").trim());
         int every = Integer.getInteger("atmospheralib.statusEvery", 0);
@@ -132,6 +152,17 @@ public final class DevFlags {
         SETTINGS_SCREEN = file.getProperty("settings_screen", "").trim();
         SETTINGS_TOGGLE = file.getProperty("settings_toggle", "").trim();
         RIPPLE_LOG = Boolean.parseBoolean(file.getProperty("ripple_log", "false").trim());
+        float[] sweep = null;
+        String[] sweepParts = file.getProperty("camera_sweep", "").trim().split(":");
+        if (sweepParts.length == 3) {
+            try {
+                sweep = new float[] {Float.parseFloat(sweepParts[0]), Float.parseFloat(sweepParts[1]),
+                        Float.parseFloat(sweepParts[2])};
+            } catch (NumberFormatException e) {
+                sweep = null;
+            }
+        }
+        CAMERA_SWEEP = sweep;
     }
 
     private DevFlags() {

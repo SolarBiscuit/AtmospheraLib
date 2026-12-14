@@ -5,13 +5,13 @@ import com.solarbiscuit.atmosphera.lib.compat.lod.LodUnits;
 import com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge;
 import com.solarbiscuit.atmosphera.lib.gpu.AtmosGl;
 import com.solarbiscuit.atmosphera.lib.gpu.GpuResources;
+import com.solarbiscuit.atmosphera.lib.gpu.NativeMemory;
 import com.solarbiscuit.atmosphera.lib.gpu.Textures;
 import com.solarbiscuit.atmosphera.lib.gpu.Uploads;
 import com.solarbiscuit.atmosphera.lib.util.LatestQueue;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
-import org.lwjgl.system.MemoryUtil;
 
 import java.nio.FloatBuffer;
 import java.util.Arrays;
@@ -55,7 +55,12 @@ public final class LodTerrain {
     private static final byte NO_LOD = (byte) 127;
     private static final float EMPTY = -1e4f;
 
-    private record Report(int lod, int sx, int sy, int sz, short[] top, short[] water) {
+    /**
+     * 0.14.0: up to 32x32 cells (levels 0-3) the section comes already reduced to its cells (world y or NONE, reduced
+     * on the offering thread); at level 4 a voxel spans two cells, so the reduced grid would be larger than the
+     * section and the raw 32x32 columns are kept ({@code cells > 32}) for apply() to reduce.
+     */
+    private record Report(int lod, int sx, int sy, int sz, int cells, short[] top, short[] water) {
     }
 
     private static final class Tile {
@@ -91,6 +96,14 @@ public final class LodTerrain {
 
     private static int centreCellX = Integer.MIN_VALUE;
     private static int centreCellZ;
+    /**
+     * 0.13.12 (TA-10.2): the window centre for the mesh threads, (x &lt;&lt; 32 | z) in cells, {@link #NO_CENTRE} for none;
+     * one volatile long, so x and z are never torn apart.
+     */
+    private static final long NO_CENTRE = Long.MIN_VALUE;
+    private static volatile long sharedCentre = NO_CENTRE;
+    /** A section this much (blocks) past the kept range is still taken: the camera may move before it is applied. */
+    private static final int OFFER_MARGIN = RECENTRE_CELLS * CELL;
     /** Interleaved (top, water) per texel, toroidal. */
     private static float[] window;
     private static final boolean[] DIRTY_ROWS = new boolean[N];
@@ -131,6 +144,7 @@ public final class LodTerrain {
             window = new float[N * N * 2];
             Arrays.fill(window, EMPTY);
             centreCellX = Integer.MIN_VALUE;
+            sharedCentre = NO_CENTRE;
             rebuildWanted = true;
         }
         return started && available();
@@ -177,11 +191,47 @@ public final class LodTerrain {
         if (!wanted || lod > 6) {
             return; // a section over 2048 blocks wide adds nothing the window could hold
         }
+        // 0.13.12 (TA-10.2): a section wholly outside the kept range is dropped here, before its arrays are copied
+        // (merge() would drop every cell of it later anyway).
+        long centre = sharedCentre;
+        if (centre != NO_CENTRE) {
+            int size = 32 << lod;
+            int ox = (sx << 5) << lod;
+            int oz = (sz << 5) << lod;
+            int cx = (int) (centre >> 32) * CELL;
+            int cz = (int) centre * CELL;
+            int dx = Math.max(Math.max(ox - cx, cx - (ox + size - 1)), 0);
+            int dz = Math.max(Math.max(oz - cz, cz - (oz + size - 1)), 0);
+            if (dx > KEEP_BLOCKS + OFFER_MARGIN || dz > KEEP_BLOCKS + OFFER_MARGIN) {
+                return;
+            }
+        }
+        // 0.14.0 (PF-LIB-11): the section is reduced to its cells here, on the mesh thread, instead of copying two
+        // 32x32 arrays for the render thread to reduce (1.7 % of render-thread samples, 3.4 MB/s in the audit). A
+        // section of more than 64x64 cells (level 5 and up) was always dropped by apply(); now before any work.
+        int voxel = 1 << lod;
+        int cells = Math.max(1, 32 * voxel / CELL);
+        if (cells > 64) {
+            return;
+        }
+        int baseY = (sy << 5) << lod;
         // 0.12.1: either array may be missing (a backend without water tops)
+        Report report = cells > 32
+                ? new Report(lod, sx, sy, sz, cells, top == null ? null : top.clone(), water == null ? null : water.clone())
+                : new Report(lod, sx, sy, sz, cells, reduce(top, voxel, cells, baseY), reduce(water, voxel, cells, baseY));
         REPORTS.offer((long) lod << 60 | ((long) sx & 0xFFFFF) << 40 | ((long) sy & 0xFFF) << 28
-                | ((long) sz & 0xFFFFFFF), new Report(lod, sx, sy, sz, top == null ? null : top.clone(),
-                water == null ? null : water.clone()));
+                | ((long) sz & 0xFFFFFFF), report);
     }
+
+    private static short[] reduce(short[] in, int voxel, int cells, int baseY) {
+        short[] out = new short[cells * cells];
+        Arrays.fill(out, NONE);
+        aggregate(in, out, voxel, cells, baseY);
+        return out;
+    }
+
+    private static final short[] SCRATCH_TOP = new short[64 * 64];
+    private static final short[] SCRATCH_WATER = new short[64 * 64];
 
     /**
      * 0.13.0: one cell's (top, water top) in world y, {@link Short#MIN_VALUE} for none, from a source that reads whole
@@ -305,7 +355,7 @@ public final class LodTerrain {
             textureWanted = true;
             texture = Textures.create2D("AtmospheraLib LOD terrain", N, N, GL30C.GL_RG32F, GL30C.GL_RG, GL11C.GL_FLOAT,
                     GL11C.GL_NEAREST, GL11C.GL_REPEAT);
-            upload = MemoryUtil.memAllocFloat(N * N * 2);
+            upload = NativeMemory.allocFloat(N * N * 2);
             allDirty = true;
             uploadedRevision = -1;
         }
@@ -392,6 +442,7 @@ public final class LodTerrain {
         CELLS.clear();
         TILES.clear();
         centreCellX = Integer.MIN_VALUE;
+        sharedCentre = NO_CENTRE;
         if (window != null) {
             Arrays.fill(window, EMPTY);
         }
@@ -411,7 +462,7 @@ public final class LodTerrain {
             texture = 0;
         }
         if (upload != null) {
-            MemoryUtil.memFree(upload);
+            NativeMemory.free(upload);
             upload = null;
         }
         textureWanted = false;
@@ -444,31 +495,30 @@ public final class LodTerrain {
 
     // ---- reports -------------------------------------------------------------------------------------------------
 
-    private static final short[] SCRATCH_TOP = new short[64 * 64];
-    private static final short[] SCRATCH_WATER = new short[64 * 64];
-
     private static void apply(Report r) {
         applied++;
-        int voxel = 1 << r.lod();
         int originX = (r.sx() << 5) << r.lod();
         int originZ = (r.sz() << 5) << r.lod();
-        int baseY = (r.sy() << 5) << r.lod();
-        int cells = Math.max(1, 32 * voxel / CELL);
-        if (cells > 64) {
-            return;
-        }
+        int cells = r.cells();
         int cellX0 = Math.floorDiv(originX, CELL);
         int cellZ0 = Math.floorDiv(originZ, CELL);
-        Arrays.fill(SCRATCH_TOP, 0, cells * cells, NONE);
-        Arrays.fill(SCRATCH_WATER, 0, cells * cells, NONE);
-        aggregate(r.top(), SCRATCH_TOP, voxel, cells, baseY);
-        aggregate(r.water(), SCRATCH_WATER, voxel, cells, baseY);
+        short[] top = r.top(), water = r.water();
+        if (cells > 32) {
+            int voxel = 1 << r.lod();
+            int baseY = (r.sy() << 5) << r.lod();
+            Arrays.fill(SCRATCH_TOP, 0, cells * cells, NONE);
+            Arrays.fill(SCRATCH_WATER, 0, cells * cells, NONE);
+            aggregate(top, SCRATCH_TOP, voxel, cells, baseY);
+            aggregate(water, SCRATCH_WATER, voxel, cells, baseY);
+            top = SCRATCH_TOP;
+            water = SCRATCH_WATER;
+        }
         byte lod = (byte) r.lod();
         short sy = (short) r.sy();
         for (int cz = 0; cz < cells; cz++) {
             for (int cx = 0; cx < cells; cx++) {
                 int i = cz * cells + cx;
-                merge(cellX0 + cx, cellZ0 + cz, SCRATCH_TOP[i], SCRATCH_WATER[i], lod, sy);
+                merge(cellX0 + cx, cellZ0 + cz, top[i], water[i], lod, sy);
             }
         }
     }
@@ -555,6 +605,7 @@ public final class LodTerrain {
     private static void recentre(int cellX, int cellZ) {
         centreCellX = cellX;
         centreCellZ = cellZ;
+        sharedCentre = (long) cellX << 32 | (cellZ & 0xFFFFFFFFL);
         int keepTiles = KEEP_BLOCKS / (TILE * CELL) + 1;
         int tcx = Math.floorDiv(cellX, TILE);
         int tcz = Math.floorDiv(cellZ, TILE);
@@ -567,17 +618,34 @@ public final class LodTerrain {
         if (w == null) {
             return;
         }
-        for (int dz = -N / 2; dz < N / 2; dz++) {
-            int cz = cellZ + dz;
-            for (int dx = -N / 2; dx < N / 2; dx++) {
-                int cx = cellX + dx;
-                Tile tile = TILES.get((long) Math.floorDiv(cx, TILE) << 32 | (Math.floorDiv(cz, TILE) & 0xFFFFFFFFL));
-                int i = Math.floorMod(cz, TILE) * TILE + Math.floorMod(cx, TILE);
-                short top = tile == null ? NONE : tile.top[i];
-                short water = tile == null ? NONE : tile.water[i];
-                int t = ((cz & (N - 1)) * N + (cx & (N - 1))) * 2;
-                w[t] = top == NONE ? EMPTY : top;
-                w[t + 1] = water == NONE ? EMPTY : water;
+        // 0.13.12 (TA-10.1): tile by tile (about 81 lookups), not one lookup per cell (65,536).
+        int x0 = cellX - N / 2;
+        int z0 = cellZ - N / 2;
+        int x1 = x0 + N;
+        int z1 = z0 + N;
+        for (int tz = Math.floorDiv(z0, TILE); tz <= Math.floorDiv(z1 - 1, TILE); tz++) {
+            int cz0 = Math.max(z0, tz * TILE);
+            int cz1 = Math.min(z1, tz * TILE + TILE);
+            for (int tx = Math.floorDiv(x0, TILE); tx <= Math.floorDiv(x1 - 1, TILE); tx++) {
+                int cx0 = Math.max(x0, tx * TILE);
+                int cx1 = Math.min(x1, tx * TILE + TILE);
+                Tile tile = TILES.get((long) tx << 32 | (tz & 0xFFFFFFFFL));
+                for (int cz = cz0; cz < cz1; cz++) {
+                    int row = (cz & (N - 1)) * N;
+                    int ti = (cz - tz * TILE) * TILE - tx * TILE;
+                    for (int cx = cx0; cx < cx1; cx++) {
+                        int t = (row + (cx & (N - 1))) * 2;
+                        if (tile == null) {
+                            w[t] = EMPTY;
+                            w[t + 1] = EMPTY;
+                        } else {
+                            short top = tile.top[ti + cx];
+                            short water = tile.water[ti + cx];
+                            w[t] = top == NONE ? EMPTY : top;
+                            w[t + 1] = water == NONE ? EMPTY : water;
+                        }
+                    }
+                }
             }
         }
         allDirty = true;

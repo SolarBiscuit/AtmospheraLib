@@ -144,7 +144,16 @@ public final class TerrainSamplers {
      * and before program setup). Features are judged again afterwards, so a request that did not fit turns its
      * feature off.
      */
-    public static synchronized void resolve() {
+    public static void resolve() {
+        // 0.14.0 (PF-LIB-15): once resolved, the per-frame call returns without taking the class lock
+        if (!resolvedPublished) {
+            resolveLocked();
+        }
+    }
+
+    private static volatile boolean resolvedPublished;
+
+    private static synchronized void resolveLocked() {
         if (resolved || !closed) {
             return;
         }
@@ -196,6 +205,7 @@ public final class TerrainSamplers {
             }
         }
         frozen = List.copyOf(assigned);
+        resolvedPublished = true;
         if (!ENTRIES.isEmpty()) {
             AtmospheraLib.LOGGER.info("Terrain samplers: {}", describe());
         }
@@ -241,13 +251,14 @@ public final class TerrainSamplers {
             return;
         }
         List<Sampler> entries = frozen;
+        boolean live = !com.solarbiscuit.atmosphera.lib.client.AtmosClient.stopped(); // 0.15.0: the textures are freed then
         for (int i = 0; i < locations.length && i < entries.size(); i++) {
             if (locations[i] < 0) {
                 continue;
             }
             Sampler entry = entries.get(i);
             GL20C.glUniform1i(locations[i], entry.unit);
-            AtmosGl.bindTextureUnit(entry.unit, entry.target, entry.feature.isActive() ? entry.texture.getAsInt() : 0);
+            AtmosGl.bindTextureUnit(entry.unit, entry.target, live && entry.feature.isActive() ? entry.texture.getAsInt() : 0);
         }
     }
 }

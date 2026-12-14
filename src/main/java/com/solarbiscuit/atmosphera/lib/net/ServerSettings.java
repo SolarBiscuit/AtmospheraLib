@@ -107,6 +107,7 @@ public final class ServerSettings {
                         modified = lastModified();
                     }
                     spec.afterReload();
+                    com.solarbiscuit.atmosphera.lib.options.AtmosOption.invalidateAll();
                     com.solarbiscuit.atmosphera.lib.AtmospheraLib.LOGGER.info("Reloaded {} after it was edited.",
                             config.getFileName());
                     return true;

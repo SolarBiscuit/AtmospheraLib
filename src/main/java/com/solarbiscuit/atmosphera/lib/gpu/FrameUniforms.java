@@ -12,7 +12,6 @@ import org.joml.Matrix4fc;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL31C;
-import org.lwjgl.system.MemoryUtil;
 
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
@@ -78,6 +77,8 @@ public final class FrameUniforms {
         lib("atmos_SkyColor", "rgb: sky colour at the camera", FrameUniforms::writeSky);
         lib("atmos_SunColor", "rgb: sunlight colour at the camera from the sky mod (1 = noon sun), w: 1 when modelled (0.10.1)",
                 FrameUniforms::writeSunColor);
+        lib("atmos_SunDisc", "x: the drawn sun's angular radius in radians (0.15.0, for atmos_sunMirror)",
+                out -> out[0] = com.solarbiscuit.atmosphera.lib.world.SkySource.sunRadius());
         lib("atmos_Screen", "x: 1/width, y: 1/height, z: width, w: height", out -> {
             var target = Minecraft.getInstance().getMainRenderTarget();
             out[0] = 1f / Math.max(1, target.width);
@@ -227,7 +228,7 @@ public final class FrameUniforms {
     /** Writes and binds the block once per frame; later calls in the same frame only rebind. */
     public static void update(long frame) {
         if (frame == lastFrame && buffer != 0) {
-            GL31C.glBindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
+            GlCalls.bindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
             return;
         }
         lastFrame = frame;
@@ -237,10 +238,10 @@ public final class FrameUniforms {
         }
         if (buffer == 0) {
             buffer = GpuResources.buffer("AtmosFrame UBO");
-            staging = MemoryUtil.memAllocFloat(slots.size() * 4);
-            GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
-            GL15C.glBufferData(GL31C.GL_UNIFORM_BUFFER, slots.size() * 16L, GL15C.GL_DYNAMIC_DRAW);
-            GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
+            staging = NativeMemory.allocFloat(slots.size() * 4);
+            GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
+            GlCalls.bufferData(GL31C.GL_UNIFORM_BUFFER, slots.size() * 16L, GL15C.GL_DYNAMIC_DRAW);
+            GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
         }
         staging.clear();
         for (Slot slot : slots) {
@@ -257,10 +258,10 @@ public final class FrameUniforms {
             staging.put(SCRATCH);
         }
         staging.flip();
-        GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
-        GL15C.glBufferSubData(GL31C.GL_UNIFORM_BUFFER, 0L, staging);
-        GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
-        GL31C.glBindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
+        GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
+        GlCalls.bufferSubData(GL31C.GL_UNIFORM_BUFFER, 0L, staging);
+        GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
+        GlCalls.bindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
     }
 
     /**
@@ -290,14 +291,14 @@ public final class FrameUniforms {
                 return;
             }
             if (single == null) {
-                single = MemoryUtil.memAllocFloat(4);
+                single = NativeMemory.allocFloat(4);
             }
             single.clear();
             single.put(SCRATCH).flip();
-            GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
-            GL15C.glBufferSubData(GL31C.GL_UNIFORM_BUFFER, i * 16L, single);
-            GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
-            GL31C.glBindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
+            GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
+            GlCalls.bufferSubData(GL31C.GL_UNIFORM_BUFFER, i * 16L, single);
+            GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
+            GlCalls.bindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
             return;
         }
     }
@@ -308,11 +309,11 @@ public final class FrameUniforms {
             buffer = 0;
         }
         if (staging != null) {
-            MemoryUtil.memFree(staging);
+            NativeMemory.free(staging);
             staging = null;
         }
         if (single != null) {
-            MemoryUtil.memFree(single);
+            NativeMemory.free(single);
             single = null;
         }
         lastFrame = -1;

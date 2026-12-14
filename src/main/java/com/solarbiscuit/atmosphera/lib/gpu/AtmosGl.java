@@ -56,30 +56,35 @@ public final class AtmosGl {
     /** {@code glGetInteger}, counted. */
     public static int getInteger(int pname) {
         gets++;
+        PerfCounters.read();
         return GL11C.glGetInteger(pname);
     }
 
     /** {@code glGetIntegerv}, counted. */
     public static void getIntegerv(int pname, int[] out) {
         gets++;
+        PerfCounters.read();
         GL11C.glGetIntegerv(pname, out);
     }
 
     /** {@code glIsEnabled}, counted. */
     public static boolean isEnabled(int cap) {
         gets++;
+        PerfCounters.read();
         return GL11C.glIsEnabled(cap);
     }
 
     /** {@code glGetBoolean}, counted. */
     public static boolean getBoolean(int pname) {
         gets++;
+        PerfCounters.read();
         return GL11C.glGetBoolean(pname);
     }
 
     /** Counts a query made some other way (for example {@code glGetBooleanv} into a stack buffer). */
     public static void countQuery() {
         gets++;
+        PerfCounters.read();
     }
 
     /**
@@ -88,6 +93,9 @@ public final class AtmosGl {
      * restored.
      */
     public static void bindTextureUnit(int unit, int target, int texture) {
+        if (PerfCounters.enabled) {
+            PerfCounters.bindTexture(texture);
+        }
         // Binding 0 by unit would clear every target of the unit (Lumis shares unit 14 between a 2D and a 3D
         // texture), so a zero bind keeps the per-target path.
         if (texture != 0 && dsa()) {
@@ -98,6 +106,8 @@ public final class AtmosGl {
             }
             return;
         }
+        // PF-LIB-16 (audit, kept): GlStateManager's cached unit is not used here: passes call glActiveTexture directly,
+        // so mid-pass the cache and the driver differ and the restore below would pick the wrong unit
         int previous = getInteger(GL13C.GL_ACTIVE_TEXTURE);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
         GL11C.glBindTexture(target, texture);
@@ -111,12 +121,20 @@ public final class AtmosGl {
      */
     public static void texSubImage3D(int unit, int texture, int x, int y, int z, int w, int h, int d, int format,
                                      int type, ByteBuffer pixels) {
+        int guard = Uploads.guard(w, h, d, format, type, pixels.remaining());
+        if (guard == Uploads.SKIP) {
+            return;
+        }
+        if (PerfCounters.enabled) {
+            PerfCounters.uploadTexture(texture, (long) w * h * d * GlCalls.texelBytes(format, type));
+        }
         if (dsa()) {
             if (arb) {
                 org.lwjgl.opengl.ARBDirectStateAccess.glTextureSubImage3D(texture, 0, x, y, z, w, h, d, format, type, pixels);
             } else {
                 GL45C.glTextureSubImage3D(texture, 0, x, y, z, w, h, d, format, type, pixels);
             }
+            Uploads.release(guard);
             return;
         }
         int previousUnit = getInteger(GL13C.GL_ACTIVE_TEXTURE);
@@ -126,17 +144,26 @@ public final class AtmosGl {
         GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, x, y, z, w, h, d, format, type, pixels);
         GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, previous);
         GL13C.glActiveTexture(previousUnit);
+        Uploads.release(guard);
     }
 
     /** {@code glTexSubImage2D} into {@code texture}, like {@link #texSubImage3D}. */
     public static void texSubImage2D(int unit, int texture, int x, int y, int w, int h, int format, int type,
                                      ShortBuffer pixels) {
+        int guard = Uploads.guard(w, h, 1, format, type, pixels.remaining() * 2L);
+        if (guard == Uploads.SKIP) {
+            return;
+        }
+        if (PerfCounters.enabled) {
+            PerfCounters.uploadTexture(texture, (long) w * h * GlCalls.texelBytes(format, type));
+        }
         if (dsa()) {
             if (arb) {
                 org.lwjgl.opengl.ARBDirectStateAccess.glTextureSubImage2D(texture, 0, x, y, w, h, format, type, pixels);
             } else {
                 GL45C.glTextureSubImage2D(texture, 0, x, y, w, h, format, type, pixels);
             }
+            Uploads.release(guard);
             return;
         }
         int previousUnit = getInteger(GL13C.GL_ACTIVE_TEXTURE);
@@ -146,6 +173,7 @@ public final class AtmosGl {
         GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, x, y, w, h, format, type, pixels);
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
         GL13C.glActiveTexture(previousUnit);
+        Uploads.release(guard);
     }
 
     /**
@@ -155,12 +183,20 @@ public final class AtmosGl {
      */
     public static void texSubImage2D(int unit, int texture, int x, int y, int w, int h, int format, int type,
                                      FloatBuffer pixels) {
+        int guard = Uploads.guard(w, h, 1, format, type, pixels.remaining() * 4L);
+        if (guard == Uploads.SKIP) {
+            return;
+        }
+        if (PerfCounters.enabled) {
+            PerfCounters.uploadTexture(texture, (long) w * h * GlCalls.texelBytes(format, type));
+        }
         if (dsa()) {
             if (arb) {
                 org.lwjgl.opengl.ARBDirectStateAccess.glTextureSubImage2D(texture, 0, x, y, w, h, format, type, pixels);
             } else {
                 GL45C.glTextureSubImage2D(texture, 0, x, y, w, h, format, type, pixels);
             }
+            Uploads.release(guard);
             return;
         }
         int previousUnit = getInteger(GL13C.GL_ACTIVE_TEXTURE);
@@ -170,17 +206,26 @@ public final class AtmosGl {
         GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, x, y, w, h, format, type, pixels);
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
         GL13C.glActiveTexture(previousUnit);
+        Uploads.release(guard);
     }
 
     /** {@code glTexSubImage2D} into {@code texture}, like {@link #texSubImage3D} (array source). */
     public static void texSubImage2D(int unit, int texture, int x, int y, int w, int h, int format, int type,
                                      short[] pixels) {
+        int guard = Uploads.guard(w, h, 1, format, type, pixels.length * 2L);
+        if (guard == Uploads.SKIP) {
+            return;
+        }
+        if (PerfCounters.enabled) {
+            PerfCounters.uploadTexture(texture, (long) w * h * GlCalls.texelBytes(format, type));
+        }
         if (dsa()) {
             if (arb) {
                 org.lwjgl.opengl.ARBDirectStateAccess.glTextureSubImage2D(texture, 0, x, y, w, h, format, type, pixels);
             } else {
                 GL45C.glTextureSubImage2D(texture, 0, x, y, w, h, format, type, pixels);
             }
+            Uploads.release(guard);
             return;
         }
         int previousUnit = getInteger(GL13C.GL_ACTIVE_TEXTURE);
@@ -190,6 +235,7 @@ public final class AtmosGl {
         GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, x, y, w, h, format, type, pixels);
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
         GL13C.glActiveTexture(previousUnit);
+        Uploads.release(guard);
     }
 
     /** Same-size nearest blit between two framebuffers by name; only with {@link #dsa()}. */

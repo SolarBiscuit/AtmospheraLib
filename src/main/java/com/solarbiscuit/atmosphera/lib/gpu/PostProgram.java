@@ -14,7 +14,7 @@ import java.util.function.Supplier;
  *         () -> GlslPrograms.FULLSCREEN_VERTEX, () -> GlslPrograms.header() + LINE, "u_InvViewProj", "u_Surface");
  * ...
  * if (!PROGRAM.ready()) return;
- * GL20C.glUseProgram(PROGRAM.id());
+ * GlCalls.useProgram(PROGRAM.id());
  * GL20C.glUniform4f(PROGRAM.u(1), ...);
  * </pre>
  * Render thread only.

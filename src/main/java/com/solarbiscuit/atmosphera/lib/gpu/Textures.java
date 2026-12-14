@@ -27,13 +27,13 @@ public final class Textures {
         int previousUnit = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE15);
         int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, texture);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, filter);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, filter);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, wrap);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, wrap);
-        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, internalFormat, width, height, 0, format, type, (ByteBuffer) null);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
+        GlCalls.texImage2D(GL11C.GL_TEXTURE_2D, 0, internalFormat, width, height, 0, format, type, (ByteBuffer) null);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, previous);
         GL13C.glActiveTexture(previousUnit);
         GpuResources.textureBytes(texture, (long) width * height * bytesPerTexel(internalFormat));
         return texture;
@@ -46,15 +46,15 @@ public final class Textures {
         int previousUnit = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE15);
         int previous = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
-        GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
+        GlCalls.bindTexture(GL12C.GL_TEXTURE_3D, texture);
         GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MIN_FILTER, filter);
         GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MAG_FILTER, filter);
         GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_WRAP_S, wrap);
         GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_WRAP_T, wrap);
         GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_WRAP_R, wrap);
-        GL12C.glTexImage3D(GL12C.GL_TEXTURE_3D, 0, internalFormat, width, height, depth, 0, format, type,
+        GlCalls.texImage3D(GL12C.GL_TEXTURE_3D, 0, internalFormat, width, height, depth, 0, format, type,
                 (ByteBuffer) null);
-        GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, previous);
+        GlCalls.bindTexture(GL12C.GL_TEXTURE_3D, previous);
         GL13C.glActiveTexture(previousUnit);
         GpuResources.textureBytes(texture, (long) width * height * depth * bytesPerTexel(internalFormat));
         return texture;
@@ -68,12 +68,12 @@ public final class Textures {
     public static int framebuffer(String owner, int texture) {
         int framebuffer = GpuResources.framebuffer(owner);
         int previous = GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
-        GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, framebuffer);
+        GlCalls.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, framebuffer);
         GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D,
                 texture, 0);
         GL20C.glDrawBuffers(GL30C.GL_COLOR_ATTACHMENT0);
         int status = GL30C.glCheckFramebufferStatus(GL30C.GL_DRAW_FRAMEBUFFER);
-        GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, previous);
+        GlCalls.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, previous);
         if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
             AtmospheraLib.LOGGER.error("Framebuffer {} incomplete: 0x{}", owner, Integer.toHexString(status));
             GpuResources.deleteFramebuffer(framebuffer);
@@ -90,11 +90,11 @@ public final class Textures {
         int previousUnit = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
         int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, texture);
         try {
             body.run();
         } finally {
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
+            GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, previous);
             GL13C.glActiveTexture(previousUnit);
         }
     }

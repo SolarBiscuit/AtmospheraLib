@@ -124,7 +124,17 @@ public final class AtmosSettingsScreen extends Screen {
     // ---- the page's rows ----
 
     private void fill(SettingsList target, AtmosConfig config) {
-        target.add(new TextRow(Component.literal(status(config)).withStyle(ChatFormatting.GRAY), false));
+        target.add(new TextRow(Component.literal(status(config)
+                + (Profiles.locked() ? " (settings locked by this modpack)" : "")).withStyle(ChatFormatting.GRAY), false));
+        boolean home = AtmospheraLib.MOD_ID.equals(config.modId());
+        if (home ? Profiles.anyPresets() : Profiles.hasPresets(config.modId())) {
+            target.add(presetRow(home ? null : config));
+        }
+        if (home) {
+            target.add(new OptionRow(Component.translatableWithFallback("atmosphera.profiles.custom", "Custom profiles"),
+                    Button.builder(Component.literal("..."), b -> minecraft.setScreen(new ProfilesScreen(this, () -> {
+                    }))).bounds(0, 0, 120, 20).build(), null, true));
+        }
         for (AtmosConfig.Page page : config.pages()) {
             for (AtmosConfig.Group group : page.groups()) {
                 addGroup(target, config, page.key(), group);
@@ -142,6 +152,25 @@ public final class AtmosSettingsScreen extends Screen {
         if (AtmospheraLib.MOD_ID.equals(config.modId())) {
             addDefer(target);
         }
+    }
+
+    /** 0.15.0: Low, Medium, High or Custom, for one mod or (null) the family; written to the files on "Done". */
+    private Row presetRow(AtmosConfig config) {
+        Profiles.Preset now = config == null ? Profiles.currentFamily() : Profiles.current(config);
+        AbstractWidget widget = CycleButton.builder((Profiles.Preset p) -> (Component) Component.translatableWithFallback(
+                        "atmosphera.profiles.preset." + p.name().toLowerCase(Locale.ROOT), Profiles.title(p)))
+                .withValues(Profiles.Preset.values()).withInitialValue(now).displayOnlyValue()
+                .create(0, 0, 120, 20, Component.literal("Preset"), (button, value) -> {
+                    if (value != Profiles.Preset.CUSTOM) {
+                        if (config == null) {
+                            Profiles.applyFamily(value);
+                        } else {
+                            Profiles.apply(config, value);
+                        }
+                        minecraft.tell(() -> rebuild(-1));
+                    }
+                });
+        return new OptionRow(Component.literal(config == null ? "Preset for all mods" : "Preset"), widget, null, false);
     }
 
     private void addGroup(SettingsList target, AtmosConfig config, String pageKey, AtmosConfig.Group group) {
@@ -172,6 +201,11 @@ public final class AtmosSettingsScreen extends Screen {
         }
         Component title = Component.translatableWithFallback("atmosphera.options.group." + config.modId() + "." + group.key(),
                 group.title());
+        if (group.alwaysOpen()) {
+            target.add(new TextRow(title.copy().withStyle(ChatFormatting.BOLD), true));
+            rows.forEach(target::add);
+            return;
+        }
         target.add(new HeaderRow(id, title, master, group.server()));
         if (GroupState.isOpen(id)) {
             rows.forEach(target::add);
@@ -205,7 +239,8 @@ public final class AtmosSettingsScreen extends Screen {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private Row optionRow(AtmosConfig config, AtmosOption<?> option) {
-        Component name = option.displayName();
+        Component name = option.moduleId == null ? option.displayName()
+                : withIcon(option.moduleId, LiveText.of(() -> HomeOptions.moduleText((AtmosOption<Boolean>) option)));
         AbstractWidget widget;
         switch (option.control) {
             case TOGGLE -> {
@@ -227,7 +262,7 @@ public final class AtmosSettingsScreen extends Screen {
             }
         }
         widget.setTooltip(Tooltip.create(option.displayTooltip()));
-        return new OptionRow(name, widget, featureFor(config, option));
+        return new OptionRow(name, widget, featureFor(config, option), false);
     }
 
     private static AtmosFeature featureFor(AtmosConfig config, AtmosOption<?> option) {
@@ -336,6 +371,7 @@ public final class AtmosSettingsScreen extends Screen {
             this.master = masterOption == null ? null : CycleButton.onOffBuilder(masterOption.get()).displayOnlyValue()
                     .create(0, 0, 50, 20, title, (button, value) -> masterOption.set(value));
             if (master != null) {
+                master.active = !Profiles.locked();
                 master.setTooltip(Tooltip.create(masterOption.displayTooltip()));
             }
         }
@@ -372,7 +408,9 @@ public final class AtmosSettingsScreen extends Screen {
         private final AbstractWidget widget;
         private final AtmosFeature feature;
 
-        OptionRow(Component name, AbstractWidget widget, AtmosFeature feature) {
+        /** @param always usable while the profile is locked too (it opens a screen) */
+        OptionRow(Component name, AbstractWidget widget, AtmosFeature feature, boolean always) {
+            widget.active = always || !Profiles.locked();
             this.name = name;
             this.widget = widget;
             this.feature = feature;
@@ -381,7 +419,12 @@ public final class AtmosSettingsScreen extends Screen {
         @Override
         public void render(GuiGraphics graphics, int index, int top, int left, int rowWidth, int rowHeight, int mouseX,
                            int mouseY, boolean hovering, float partialTick) {
-            String text = name.getString();
+            // 0.15.0: a mod's row has its icon (a styled glyph) before the name, which a plain string would lose.
+            boolean styled = name.getSiblings().size() > 1;
+            if (styled) {
+                graphics.drawString(font, name, left + 12, top + 6, 0xFFFFFF);
+            }
+            String text = styled ? "" : name.getString();
             if (feature != null && feature.isEnabled() && !feature.isActive()) {
                 text += " (off)";
             }

@@ -4,6 +4,9 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
 import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 
 /**
@@ -26,56 +29,142 @@ public final class GlStateCache {
     private static final int CHECK = 600;
     private static final int SPOT_EVERY = 256;
 
-    private static boolean available;
-    private static Object blendMode, depthMode, cullMode, scissorMode;
-    private static Object blendState, depthState, colorMask, viewport;
-    private static Field booleanEnabled, blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha, depthMask;
-    private static Field maskR, maskG, maskB, maskA, viewX, viewY, viewW, viewH;
+    /**
+     * 0.14.0 (PF-LIB-5): vanilla's state objects and getters for their fields as static final method handles (were
+     * reflective {@code Field} reads, about 17 a snapshot, seen in the audit JFR). Constant handles let the JIT turn each
+     * read into a plain field load. Null where a lookup failed; then the cache is not used.
+     */
+    private static final Object BLEND_STATE = staticValue(GlStateManager.class, "BLEND");
+    private static final Object DEPTH_STATE = staticValue(GlStateManager.class, "DEPTH");
+    private static final Object COLOR_MASK_STATE = staticValue(GlStateManager.class, "COLOR_MASK");
+    private static final Object BLEND_MODE = value(BLEND_STATE, "f_84577_");
+    private static final Object DEPTH_MODE = value(DEPTH_STATE, "f_84626_");
+    private static final Object CULL_MODE = value(staticValue(GlStateManager.class, "CULL"), "f_84621_");
+    private static final Object SCISSOR_MODE = value(staticValue(GlStateManager.class, "SCISSOR"), "f_84732_");
+    private static final Object VIEWPORT_STATE = staticValue(viewportClass(), "INSTANCE");
+    private static final MethodHandle ENABLED = getter(BLEND_MODE, "f_84586_", boolean.class);
+    private static final MethodHandle SRC_RGB = getter(BLEND_STATE, "f_84578_", int.class);
+    private static final MethodHandle DST_RGB = getter(BLEND_STATE, "f_84579_", int.class);
+    private static final MethodHandle SRC_ALPHA = getter(BLEND_STATE, "f_84580_", int.class);
+    private static final MethodHandle DST_ALPHA = getter(BLEND_STATE, "f_84581_", int.class);
+    private static final MethodHandle DEPTH_MASK_FIELD = getter(DEPTH_STATE, "f_84627_", boolean.class);
+    private static final MethodHandle MASK_R = getter(COLOR_MASK_STATE, "f_84608_", boolean.class);
+    private static final MethodHandle MASK_G = getter(COLOR_MASK_STATE, "f_84609_", boolean.class);
+    private static final MethodHandle MASK_B = getter(COLOR_MASK_STATE, "f_84610_", boolean.class);
+    private static final MethodHandle MASK_A = getter(COLOR_MASK_STATE, "f_84611_", boolean.class);
+    private static final MethodHandle VIEW_X = getter(VIEWPORT_STATE, "f_84806_", int.class);
+    private static final MethodHandle VIEW_Y = getter(VIEWPORT_STATE, "f_84807_", int.class);
+    private static final MethodHandle VIEW_W = getter(VIEWPORT_STATE, "f_84808_", int.class);
+    private static final MethodHandle VIEW_H = getter(VIEWPORT_STATE, "f_84809_", int.class);
+    private static final boolean available = DEPTH_MODE != null && CULL_MODE != null && SCISSOR_MODE != null
+            && ENABLED != null && SRC_RGB != null && DST_RGB != null && SRC_ALPHA != null && DST_ALPHA != null
+            && DEPTH_MASK_FIELD != null && MASK_R != null && MASK_G != null && MASK_B != null && MASK_A != null
+            && VIEW_X != null && VIEW_Y != null && VIEW_W != null && VIEW_H != null;
+    private static String lookupProblem;
+
+    static {
+        if (!available) {
+            AtmospheraLib.LOGGER.info("GlStateManager's state cache is not readable ({}); post passes query the driver.",
+                    lookupProblem);
+        }
+    }
 
     private static final int[] mismatches = new int[NAMES.length];
     private static int trusted;
     private static int snapshots;
     private static boolean disabled;
 
-    static {
+    private static Class<?> viewportClass() {
         try {
-            Class<?> gsm = GlStateManager.class;
-            blendState = staticField(gsm, "BLEND");
-            depthState = staticField(gsm, "DEPTH");
-            Object cull = staticField(gsm, "CULL");
-            Object scissor = staticField(gsm, "SCISSOR");
-            colorMask = staticField(gsm, "COLOR_MASK");
-            blendMode = field(blendState.getClass(), "f_84577_").get(blendState);
-            blendSrcRgb = field(blendState.getClass(), "f_84578_");
-            blendDstRgb = field(blendState.getClass(), "f_84579_");
-            blendSrcAlpha = field(blendState.getClass(), "f_84580_");
-            blendDstAlpha = field(blendState.getClass(), "f_84581_");
-            depthMode = field(depthState.getClass(), "f_84626_").get(depthState);
-            depthMask = field(depthState.getClass(), "f_84627_");
-            cullMode = field(cull.getClass(), "f_84621_").get(cull);
-            scissorMode = field(scissor.getClass(), "f_84732_").get(scissor);
-            booleanEnabled = field(blendMode.getClass(), "f_84586_");
-            maskR = field(colorMask.getClass(), "f_84608_");
-            maskG = field(colorMask.getClass(), "f_84609_");
-            maskB = field(colorMask.getClass(), "f_84610_");
-            maskA = field(colorMask.getClass(), "f_84611_");
-            Class<?> viewportClass = Class.forName("com.mojang.blaze3d.platform.GlStateManager$Viewport");
-            viewport = staticField(viewportClass, "INSTANCE");
-            viewX = field(viewportClass, "f_84806_");
-            viewY = field(viewportClass, "f_84807_");
-            viewW = field(viewportClass, "f_84808_");
-            viewH = field(viewportClass, "f_84809_");
-            available = true;
+            return Class.forName("com.mojang.blaze3d.platform.GlStateManager$Viewport");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            lookupProblem = e.toString();
+            return null;
+        }
+    }
+
+    private static Object staticValue(Class<?> owner, String srg) {
+        if (owner == null) {
+            return null;
+        }
+        try {
+            return field(owner, srg).get(null);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            AtmospheraLib.LOGGER.info("GlStateManager's state cache is not readable ({}); post passes query the driver.", e.toString());
+            lookupProblem = e.toString();
+            return null;
+        }
+    }
+
+    private static Object value(Object owner, String srg) {
+        if (owner == null) {
+            return null;
+        }
+        try {
+            return field(owner.getClass(), srg).get(owner);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            lookupProblem = e.toString();
+            return null;
+        }
+    }
+
+    /** A getter for an instance field of {@code owner}'s class, typed (Object) -> type for invokeExact. */
+    private static MethodHandle getter(Object owner, String srg, Class<?> type) {
+        if (owner == null) {
+            return null;
+        }
+        try {
+            return MethodHandles.lookup().unreflectGetter(field(owner.getClass(), srg))
+                    .asType(MethodType.methodType(type, Object.class));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            lookupProblem = e.toString();
+            return null;
         }
     }
 
     private GlStateCache() {
     }
 
-    private static Object staticField(Class<?> owner, String name) throws IllegalAccessException {
-        return field(owner, name).get(null);
+    /** 0.14.0 (PF-ATM-6): vanilla's per-unit texture states and their binding field, found by type (no srg names). */
+    private static Object[] textureStates;
+    private static MethodHandle textureBinding;
+
+    static {
+        try {
+            for (Field f : GlStateManager.class.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) && f.getType().isArray()
+                        && f.getType().getComponentType().getSimpleName().contains("TextureState")) {
+                    f.setAccessible(true);
+                    Object[] states = (Object[]) f.get(null);
+                    for (Field b : f.getType().getComponentType().getDeclaredFields()) {
+                        if (b.getType() == int.class && !java.lang.reflect.Modifier.isStatic(b.getModifiers())) {
+                            b.setAccessible(true);
+                            textureBinding = MethodHandles.lookup().unreflectGetter(b)
+                                    .asType(MethodType.methodType(int.class, Object.class));
+                            textureStates = states;
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            textureStates = null;
+        }
+    }
+
+    /**
+     * The 2D texture GlStateManager believes is bound on {@code unit} (0-based, below its 12 tracked units), or -1 when
+     * that is not readable. No driver call: for passes that put back a vanilla-tracked unit they borrowed (0.14.0).
+     */
+    public static int cachedTexture2D(int unit) {
+        Object[] states = textureStates;
+        if (states == null || unit < 0 || unit >= states.length) {
+            return -1;
+        }
+        try {
+            return (int) textureBinding.invokeExact(states[unit]);
+        } catch (Throwable e) {
+            return -1;
+        }
     }
 
     private static Field field(Class<?> owner, String srg) {
@@ -124,53 +213,87 @@ public final class GlStateCache {
     }
 
     static void viewport(int[] out) throws IllegalAccessException {
-        out[0] = viewX.getInt(viewport);
-        out[1] = viewY.getInt(viewport);
-        out[2] = viewW.getInt(viewport);
-        out[3] = viewH.getInt(viewport);
+        try {
+            out[0] = (int) VIEW_X.invokeExact(VIEWPORT_STATE);
+            out[1] = (int) VIEW_Y.invokeExact(VIEWPORT_STATE);
+            out[2] = (int) VIEW_W.invokeExact(VIEWPORT_STATE);
+            out[3] = (int) VIEW_H.invokeExact(VIEWPORT_STATE);
+        } catch (Throwable t) {
+            throw failed(t);
+        }
     }
 
     static boolean blend() throws IllegalAccessException {
-        return booleanEnabled.getBoolean(blendMode);
+        return enabled(BLEND_MODE);
     }
 
     static int blendSrcRgb() throws IllegalAccessException {
-        return blendSrcRgb.getInt(blendState);
+        return intOf(SRC_RGB, BLEND_STATE);
     }
 
     static int blendDstRgb() throws IllegalAccessException {
-        return blendDstRgb.getInt(blendState);
+        return intOf(DST_RGB, BLEND_STATE);
     }
 
     static int blendSrcAlpha() throws IllegalAccessException {
-        return blendSrcAlpha.getInt(blendState);
+        return intOf(SRC_ALPHA, BLEND_STATE);
     }
 
     static int blendDstAlpha() throws IllegalAccessException {
-        return blendDstAlpha.getInt(blendState);
+        return intOf(DST_ALPHA, BLEND_STATE);
     }
 
     static boolean depthTest() throws IllegalAccessException {
-        return booleanEnabled.getBoolean(depthMode);
+        return enabled(DEPTH_MODE);
     }
 
     static boolean depthMask() throws IllegalAccessException {
-        return depthMask.getBoolean(depthState);
+        try {
+            return (boolean) DEPTH_MASK_FIELD.invokeExact(DEPTH_STATE);
+        } catch (Throwable t) {
+            throw failed(t);
+        }
     }
 
     static boolean cull() throws IllegalAccessException {
-        return booleanEnabled.getBoolean(cullMode);
+        return enabled(CULL_MODE);
     }
 
     static boolean scissor() throws IllegalAccessException {
-        return booleanEnabled.getBoolean(scissorMode);
+        return enabled(SCISSOR_MODE);
     }
 
     static void colorMask(boolean[] out) throws IllegalAccessException {
-        out[0] = maskR.getBoolean(colorMask);
-        out[1] = maskG.getBoolean(colorMask);
-        out[2] = maskB.getBoolean(colorMask);
-        out[3] = maskA.getBoolean(colorMask);
+        try {
+            out[0] = (boolean) MASK_R.invokeExact(COLOR_MASK_STATE);
+            out[1] = (boolean) MASK_G.invokeExact(COLOR_MASK_STATE);
+            out[2] = (boolean) MASK_B.invokeExact(COLOR_MASK_STATE);
+            out[3] = (boolean) MASK_A.invokeExact(COLOR_MASK_STATE);
+        } catch (Throwable t) {
+            throw failed(t);
+        }
+    }
+
+    private static boolean enabled(Object mode) throws IllegalAccessException {
+        try {
+            return (boolean) ENABLED.invokeExact(mode);
+        } catch (Throwable t) {
+            throw failed(t);
+        }
+    }
+
+    private static int intOf(MethodHandle getter, Object owner) throws IllegalAccessException {
+        try {
+            return (int) getter.invokeExact(owner);
+        } catch (Throwable t) {
+            throw failed(t);
+        }
+    }
+
+    private static IllegalAccessException failed(Throwable t) {
+        IllegalAccessException e = new IllegalAccessException(t.toString());
+        e.initCause(t);
+        return e;
     }
 
     /** A read failed at runtime: stop using the cache. */

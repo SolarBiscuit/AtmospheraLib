@@ -11,6 +11,7 @@ public final class LibConfig {
     public static final boolean DEBUG_FEATURES = DevFlags.DEBUG_FEATURES;
 
     public static AtmosOption<Boolean> gpuTimers;
+    public static AtmosOption<Boolean> perfCounters;
     public static AtmosOption<Boolean> dumpShaders;
     public static AtmosOption<Boolean> debugLine;
     public static AtmosOption<com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.Mode> voxyBackend;
@@ -28,10 +29,17 @@ public final class LibConfig {
     }
 
     static void init() {
-        AtmosConfig config = AtmosConfig.create(AtmospheraLib.MOD_ID, "AtmospheraLib"); // 0.10.0: was "Atmosphera", the sky mod's name
+        // 0.10.0: was "Atmosphera", the sky mod's name. 0.15.0: the family's start page.
+        AtmosConfig config = AtmosConfig.create(AtmospheraLib.MOD_ID, "Atmosphera Home");
+        com.solarbiscuit.atmosphera.lib.options.HomeOptions.declare(config);
         config.section("general", "AtmospheraLib: shared settings for the Atmosphera mods (Gale, Torrente, Lumis).");
         gpuTimers = config.toggle("gpu_timers", false, ChangeTier.LIVE, "GPU timers",
                 "Measure the GPU time of Atmosphera's passes and write it to logs/atmospheralib-gpu.csv every 10 s.");
+        perfCounters = config.toggle("perf_counters", false, ChangeTier.LIVE, "Performance counters",
+                "Measure the CPU time, draw calls, GL state calls and fragment-shader work of Atmosphera's passes (and "
+                        + "the whole frame), and each mod's binds, uploads, off-heap and video memory. Written to "
+                        + "logs/atmospheralib-cpu.csv, -gl.csv and -memory.csv every 10 s. For benchmarks; costs a little "
+                        + "CPU while on.");
         debugLine = config.toggle("debug_line", false, ChangeTier.LIVE, "F3 status line",
                 "Show how many Atmosphera features run, and the shaderpack state, on the F3 screen.");
         dumpShaders = config.toggle("dump_shaders", false, ChangeTier.RECOMPILE, "Dump patched shaders",

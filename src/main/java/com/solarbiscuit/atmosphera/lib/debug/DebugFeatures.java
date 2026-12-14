@@ -4,6 +4,7 @@ import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
 import com.solarbiscuit.atmosphera.lib.client.LibConfig;
 import com.solarbiscuit.atmosphera.lib.feature.AtmosFeature;
 import com.solarbiscuit.atmosphera.lib.feature.Capability;
+import com.solarbiscuit.atmosphera.lib.gpu.GlCalls;
 import com.solarbiscuit.atmosphera.lib.mesh.BitField;
 import com.solarbiscuit.atmosphera.lib.mesh.BlockMeshHook;
 import com.solarbiscuit.atmosphera.lib.mesh.MeshHooks;
@@ -62,14 +63,17 @@ public final class DebugFeatures {
             int previousUnit = org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL13C.GL_ACTIVE_TEXTURE);
             org.lwjgl.opengl.GL13C.glActiveTexture(org.lwjgl.opengl.GL13C.GL_TEXTURE15);
             int previous = org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL11C.GL_TEXTURE_BINDING_2D);
-            org.lwjgl.opengl.GL11C.glBindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, whiteTexture);
+            GlCalls.bindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, whiteTexture);
             org.lwjgl.opengl.GL11C.glTexParameteri(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, org.lwjgl.opengl.GL11C.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11C.GL_NEAREST);
             org.lwjgl.opengl.GL11C.glTexParameteri(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, org.lwjgl.opengl.GL11C.GL_TEXTURE_MAG_FILTER, org.lwjgl.opengl.GL11C.GL_NEAREST);
             com.solarbiscuit.atmosphera.lib.gpu.Uploads.begin(4);
-            org.lwjgl.opengl.GL11C.glTexImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, org.lwjgl.opengl.GL11C.GL_RGBA8, 1, 1, 0,
-                    org.lwjgl.opengl.GL11C.GL_RGBA, org.lwjgl.opengl.GL11C.GL_UNSIGNED_BYTE, new int[] {-1});
-            com.solarbiscuit.atmosphera.lib.gpu.Uploads.end();
-            org.lwjgl.opengl.GL11C.glBindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, previous);
+            try {
+                GlCalls.texImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, org.lwjgl.opengl.GL11C.GL_RGBA8, 1, 1, 0,
+                        org.lwjgl.opengl.GL11C.GL_RGBA, org.lwjgl.opengl.GL11C.GL_UNSIGNED_BYTE, new int[] {-1});
+            } finally {
+                com.solarbiscuit.atmosphera.lib.gpu.Uploads.end();
+            }
+            GlCalls.bindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, previous);
             org.lwjgl.opengl.GL13C.glActiveTexture(previousUnit);
         }
         return whiteTexture;

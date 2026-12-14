@@ -19,8 +19,22 @@ public final class GpuResources {
     private record Key(Type type, int handle) {
     }
 
-    private static final Map<Key, String> LIVE = new LinkedHashMap<>();
-    private static final Map<Integer, Long> TEXTURE_BYTES = new java.util.HashMap<>();
+    private static final class Entry {
+        private final String owner;
+        private final int mod;
+        private long bytes;
+
+        Entry(String owner, int mod) {
+            this.owner = owner;
+            this.mod = mod;
+        }
+    }
+
+    private static final Map<Key, Entry> LIVE = new LinkedHashMap<>();
+    // 0.16.0: per mod (Owners), for MemoryReport.
+    private static final int[] HANDLES = new int[Owners.COUNT];
+    private static final long[] BYTES = new long[Owners.COUNT];
+    private static final long[] PEAK = new long[Owners.COUNT];
 
     private GpuResources() {
     }
@@ -51,46 +65,79 @@ public final class GpuResources {
     }
 
     public static void deleteBuffer(int handle) {
-        if (LIVE.remove(new Key(Type.BUFFER, handle)) != null) GL15C.glDeleteBuffers(handle);
+        if (drop(Type.BUFFER, handle)) GL15C.glDeleteBuffers(handle);
         else untracked(Type.BUFFER, handle);
     }
 
     public static void deleteTexture(int handle) {
-        TEXTURE_BYTES.remove(handle);
-        if (LIVE.remove(new Key(Type.TEXTURE, handle)) != null) GL11C.glDeleteTextures(handle);
+        // 0.16.1: through GlStateManager, which forgets the id on its 12 units. The driver hands ids out again: with the
+        // old one still in that cache, vanilla skipped the bind of the new texture and sampled whatever was there.
+        if (drop(Type.TEXTURE, handle)) com.mojang.blaze3d.platform.GlStateManager._deleteTexture(handle);
         else untracked(Type.TEXTURE, handle);
     }
 
     public static void deleteFramebuffer(int handle) {
-        if (LIVE.remove(new Key(Type.FRAMEBUFFER, handle)) != null) GL30C.glDeleteFramebuffers(handle);
+        if (drop(Type.FRAMEBUFFER, handle)) GL30C.glDeleteFramebuffers(handle);
         else untracked(Type.FRAMEBUFFER, handle);
     }
 
     public static void deleteVertexArray(int handle) {
-        if (LIVE.remove(new Key(Type.VERTEX_ARRAY, handle)) != null) GL30C.glDeleteVertexArrays(handle);
+        if (drop(Type.VERTEX_ARRAY, handle)) GL30C.glDeleteVertexArrays(handle);
         else untracked(Type.VERTEX_ARRAY, handle);
     }
 
     public static void deleteQuery(int handle) {
-        if (LIVE.remove(new Key(Type.QUERY, handle)) != null) GL15C.glDeleteQueries(handle);
+        if (drop(Type.QUERY, handle)) GL15C.glDeleteQueries(handle);
         else untracked(Type.QUERY, handle);
     }
 
     public static void deleteProgram(int handle) {
-        if (LIVE.remove(new Key(Type.PROGRAM, handle)) != null) GL20C.glDeleteProgram(handle);
+        if (drop(Type.PROGRAM, handle)) GL20C.glDeleteProgram(handle);
         else untracked(Type.PROGRAM, handle);
     }
 
     /** Records the memory a texture created here holds (its levels and format), for the status VRAM line. */
     public static void textureBytes(int texture, long bytes) {
-        TEXTURE_BYTES.put(texture, bytes);
+        setBytes(Type.TEXTURE, texture, bytes);
+    }
+
+    /** Records the size of a buffer created here (0.16.0; {@link GlCalls#bufferData} does it for the bound buffer). */
+    public static void bufferBytes(int buffer, long bytes) {
+        setBytes(Type.BUFFER, buffer, bytes);
+    }
+
+    private static void setBytes(Type type, int handle, long bytes) {
+        Entry entry = LIVE.get(new Key(type, handle));
+        if (entry != null) {
+            BYTES[entry.mod] += bytes - entry.bytes;
+            entry.bytes = bytes;
+            PEAK[entry.mod] = Math.max(PEAK[entry.mod], BYTES[entry.mod]);
+        }
+    }
+
+    static long bytes(int mod) {
+        return BYTES[mod];
+    }
+
+    static long peakBytes(int mod) {
+        return PEAK[mod];
+    }
+
+    static int handles(int mod) {
+        return HANDLES[mod];
+    }
+
+    /** The mod that created an object, or the library for one that is not tracked here (vanilla's, or 0). */
+    static int modOf(Type type, int handle) {
+        Entry entry = LIVE.get(new Key(type, handle));
+        return entry == null ? Owners.LIB : entry.mod;
     }
 
     /** Total recorded texture memory in bytes. */
     public static long totalTextureBytes() {
         long total = 0;
-        for (long bytes : TEXTURE_BYTES.values()) {
-            total += bytes;
+        for (Map.Entry<Key, Entry> e : LIVE.entrySet()) {
+            total += e.getKey().type() == Type.TEXTURE ? e.getValue().bytes : 0;
         }
         return total;
     }
@@ -106,8 +153,8 @@ public final class GpuResources {
 
     public static Map<String, Integer> byOwner() {
         Map<String, Integer> owners = new LinkedHashMap<>();
-        for (String owner : LIVE.values()) {
-            owners.merge(owner, 1, Integer::sum);
+        for (Entry entry : LIVE.values()) {
+            owners.merge(entry.owner, 1, Integer::sum);
         }
         return owners;
     }
@@ -146,7 +193,27 @@ public final class GpuResources {
     }
 
     private static int track(Type type, int handle, String owner) {
-        LIVE.put(new Key(type, handle), owner);
+        Entry entry = new Entry(owner, Owners.of(Owners.caller()));
+        Entry old = LIVE.put(new Key(type, handle), entry);
+        if (old != null) {
+            release(old); // deleted without this class; the driver handed the id out again
+        }
+        HANDLES[entry.mod]++;
         return handle;
+    }
+
+    /** Takes an object off the record; false when it was not on it. */
+    private static boolean drop(Type type, int handle) {
+        Entry entry = LIVE.remove(new Key(type, handle));
+        if (entry == null) {
+            return false;
+        }
+        release(entry);
+        return true;
+    }
+
+    private static void release(Entry entry) {
+        HANDLES[entry.mod]--;
+        BYTES[entry.mod] -= entry.bytes;
     }
 }

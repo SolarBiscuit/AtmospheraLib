@@ -40,6 +40,9 @@ public final class OverlapGuard {
         }
     }
 
+    /** 0.15.0: the reason of every feature of a mod that is switched off as a whole. */
+    public static final String MODULE_OFF = "its mod is switched off in Atmosphera Home";
+
     private OverlapGuard() {
     }
 
@@ -50,6 +53,9 @@ public final class OverlapGuard {
 
     /** Null when the feature may run; otherwise a short human-readable reason. */
     public static String reason(AtmosFeature feature, Environment env) {
+        if (!com.solarbiscuit.atmosphera.lib.feature.AtmosModules.enabled(feature.ownerModId())) {
+            return MODULE_OFF;
+        }
         if (!feature.isEnabled()) {
             return "off in config";
         }

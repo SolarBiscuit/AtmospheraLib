@@ -63,10 +63,12 @@ public final class LodFogChain {
         void data(float[] out);
     }
 
-    private record Entry(Provider provider, int base) {
+    private record Entry(Provider provider, int base, int count) {
     }
 
     private static final List<Entry> PROVIDERS = new ArrayList<>();
+    /** 0.14.0 (PF-LIB-12): {@link #PROVIDERS} as an array replaced on register, read per frame without the lock. */
+    private static volatile Entry[] providerArray = new Entry[0];
     private static volatile Legacy legacy;
     /** Next free vec4 from the top; the last one (7) is the chain's own "built-in fog allowed" factor. */
     private static int nextTop = VEC4S - 2;
@@ -91,7 +93,8 @@ public final class LodFogChain {
                     provider.id(), count);
             return false;
         }
-        PROVIDERS.add(new Entry(provider, count > 0 ? base : -1));
+        PROVIDERS.add(new Entry(provider, count > 0 ? base : -1, count));
+        providerArray = PROVIDERS.toArray(new Entry[0]);
         if (count > 0) {
             nextTop = base - 1;
         }
@@ -150,22 +153,19 @@ public final class LodFogChain {
             l.data(out);
         }
         boolean owner = false;
-        List<Entry> entries;
-        synchronized (LodFogChain.class) {
-            entries = PROVIDERS;
-            for (int i = 0; i < entries.size(); i++) {
-                Entry e = entries.get(i);
-                try {
-                    if (e.base >= 0) {
-                        java.util.Arrays.fill(SCRATCH, 0f);
-                        e.provider.data(SCRATCH, e.base);
-                        int count = Math.max(0, Math.min(4, e.provider.vec4s()));
-                        System.arraycopy(SCRATCH, e.base * 4, out, e.base * 4, count * 4);
-                    }
-                    owner |= e.provider.ownsFog();
-                } catch (RuntimeException ex) {
-                    // a broken provider only loses its own fog
+        // 0.14.0 (PF-LIB-12): no class lock, and only the provider's own vec4s are cleared before it writes (was the
+        // whole 32-float block per provider); only that slice is copied out, as before
+        for (Entry e : providerArray) {
+            try {
+                if (e.base >= 0) {
+                    int from = e.base * 4, to = from + e.count * 4;
+                    java.util.Arrays.fill(SCRATCH, from, to, 0f);
+                    e.provider.data(SCRATCH, e.base);
+                    System.arraycopy(SCRATCH, from, out, from, to - from);
                 }
+                owner |= e.provider.ownsFog();
+            } catch (RuntimeException ex) {
+                // a broken provider only loses its own fog
             }
         }
         anyOwner = owner;
