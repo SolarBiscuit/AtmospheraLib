@@ -233,7 +233,9 @@ public final class PostPasses {
 
     /** Whether any pass of this stage belongs to an active feature (skip building the context otherwise). */
     public static boolean anyActive(Stage stage) {
-        for (Entry entry : frozen) {
+        List<Entry> entries = frozen;
+        for (int i = 0, n = entries.size(); i < n; i++) { // 0.17.2 (LB-8): no iterator per call
+            Entry entry = entries.get(i);
             if (entry.stage() == stage && entry.feature().isActive()) {
                 return true;
             }
@@ -242,7 +244,9 @@ public final class PostPasses {
     }
 
     public static void run(Stage stage, Context context) {
-        for (Entry entry : frozen) {
+        List<Entry> entries = frozen;
+        for (int i = 0, n = entries.size(); i < n; i++) { // 0.17.2 (LB-8): no iterator per stage and frame
+            Entry entry = entries.get(i);
             if (entry.stage() != stage || !entry.feature().isActive()
                     || !FAILED.isEmpty() && FAILED.contains(entry.name())) {
                 continue;

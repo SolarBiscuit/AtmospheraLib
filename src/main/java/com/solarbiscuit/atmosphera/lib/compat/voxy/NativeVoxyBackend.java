@@ -210,12 +210,14 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
 
     @Override
     public float fadeStart() {
-        return call(this.fadeStart);
+        refreshFades();
+        return this.cachedFadeStart;
     }
 
     @Override
     public float fadeEnd() {
-        return call(this.fadeEnd);
+        refreshFades();
+        return this.cachedFadeEnd;
     }
 
     @Override
@@ -226,6 +228,33 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
     @Override
     public float farDistance() {
         return this.farDistance == null ? 0f : call(this.farDistance);
+    }
+
+    private float cachedFadeStart;
+    private float cachedFadeEnd;
+    private long fadeFrame = Long.MIN_VALUE;
+    private int fadeKey = -1;
+
+    /**
+     * 0.17.2 (LB-8): NeoVoxy's fade distances, asked again only when what they depend on changes (render distance,
+     * camera submerged or detached, camera entity) and at least every 60 frames for its own settings and shaders.
+     * NeoVoxy caches the distances itself, but tests the camera's fluid on every call, which built about a dozen
+     * vectors per call (0.39 MB/s, the lib's largest garbage, at 250 fps).
+     */
+    private void refreshFades() {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
+        long now = com.solarbiscuit.atmosphera.lib.client.AtmosClient.frame();
+        int key = mc.options.getEffectiveRenderDistance() << 3
+                | (com.solarbiscuit.atmosphera.lib.client.CameraFluid.get(camera)
+                        != net.minecraft.world.level.material.FogType.NONE ? 1 : 0)
+                | (camera.isDetached() ? 2 : 0) | (mc.getCameraEntity() != mc.player ? 4 : 0);
+        if (key != this.fadeKey || now - this.fadeFrame >= 60 || now < this.fadeFrame) {
+            this.fadeKey = key;
+            this.fadeFrame = now;
+            this.cachedFadeStart = call(this.fadeStart);
+            this.cachedFadeEnd = call(this.fadeEnd);
+        }
     }
 
     /** A ()float handle for a public static getter; falls back to reflection if the handle cannot be made. */

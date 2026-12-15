@@ -238,7 +238,8 @@ public final class FrameUniforms {
             GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
         }
         staging.clear();
-        for (Slot slot : slots) {
+        for (int i = 0, n = slots.size(); i < n; i++) { // 0.17.2 (LB-8): no iterator per frame
+            Slot slot = slots.get(i);
             SCRATCH[0] = SCRATCH[1] = SCRATCH[2] = SCRATCH[3] = 0f;
             if (slot.feature() != null && !slot.feature().isActive()) {
                 staging.put(SCRATCH);
@@ -429,7 +430,7 @@ public final class FrameUniforms {
     private static void writeFlags(float[] out) {
         out[0] = SceneTextures.isDepthValid() ? 1f : 0f;
         out[1] = SceneTextures.isColorValid() ? 1f : 0f;
-        FogType fog = Minecraft.getInstance().gameRenderer.getMainCamera().getFluidInCamera();
+        FogType fog = com.solarbiscuit.atmosphera.lib.client.CameraFluid.get();
         out[2] = fog == FogType.WATER ? 1f : 0f;
         out[3] = fog == FogType.LAVA ? 1f : 0f;
     }
