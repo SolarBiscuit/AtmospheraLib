@@ -2,14 +2,12 @@ package com.solarbiscuit.atmosphera.lib.compat.dh;
 
 import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeApplyShaderRenderEvent;
 import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeFogRenderEvent;
-import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeGenericObjectRenderEvent;
 import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiColorDepthTextureCreatedEvent;
 import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiLevelUnloadEvent;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiCancelableEventParam;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiEventParam;
 import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
 import com.solarbiscuit.atmosphera.lib.compat.lod.LodFogChain;
-import com.solarbiscuit.atmosphera.lib.compat.lod.LodHostClouds;
 
 /**
  * 0.12.0: the Distant Horizons event listeners besides {@link DhRenderListener}. Each factory is called by
@@ -47,25 +45,6 @@ final class DhEventListeners {
                 if (LodFogChain.ownedNow()) {
                     event.cancelEvent();
                     DhBridge.fogCancels++;
-                }
-            }
-        };
-    }
-
-    /**
-     * 0.13.8: DH's own clouds (generic box group {@code DistantHorizons:Clouds}, one or more layers) are not drawn while
-     * a family mod draws clouds of its own ({@link LodHostClouds}). DH's cloud setting is left alone.
-     */
-    static Object clouds() {
-        return new DhApiBeforeGenericObjectRenderEvent() {
-            @Override
-            public void beforeRender(DhApiCancelableEventParam<EventParam> event) {
-                EventParam p = event.value;
-                if (p != null && "DistantHorizons".equals(p.resourceLocationNamespace)
-                        && p.resourceLocationPath != null && p.resourceLocationPath.startsWith("Clouds")
-                        && LodHostClouds.hideNow()) {
-                    event.cancelEvent();
-                    LodHostClouds.cancelled();
                 }
             }
         };

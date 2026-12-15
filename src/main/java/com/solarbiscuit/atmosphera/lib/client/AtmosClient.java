@@ -75,8 +75,8 @@ public final class AtmosClient {
         // texture until the next world rendered; the synced weather of a dimension nobody publishes for any more
         // stayed in use on the way back (the server sends the new dimension's state after this, when it has one).
         com.solarbiscuit.atmosphera.lib.world.Weather.clearSynced();
-        // 0.11.9: the server's cloud field of the level being left (the next level's arrives with its first keyframe).
-        com.solarbiscuit.atmosphera.lib.world.CloudField.clearSynced();
+        // 0.17.0: the wind's per-frame cache held the level until the next world rendered.
+        com.solarbiscuit.atmosphera.lib.wind.Wind.leaveLevel();
         // At shutdown the library has freed the texture already; the delete is then skipped quietly.
         com.solarbiscuit.atmosphera.lib.world.ColumnField.release();
         for (Runnable listener : LEAVE_LEVEL) {
@@ -168,13 +168,14 @@ public final class AtmosClient {
         event.enqueueWork(() -> {
             // Every Atmosphera mod has been constructed by now: late registrations, then the layout is fixed.
             com.solarbiscuit.atmosphera.lib.world.ColumnFieldShader.registerLate();
-            com.solarbiscuit.atmosphera.lib.world.CloudShadowShader.registerLate();
             com.solarbiscuit.atmosphera.lib.world.SkyView.registerLate();
             DebugFeatures.registerLate();
             FeatureRegistry.freeze();
             VertexBits.freeze();
             ShaderSnippets.freeze();
             FrameUniforms.freeze();
+            // 0.17.0: read here, on the render thread, so a mod's worker thread never has to be answered with the fallback.
+            FrameUniforms.binding();
             PostPasses.freeze();
             com.solarbiscuit.atmosphera.lib.gpu.TerrainSamplers.freeze();
             AtmosState.refreshNow();

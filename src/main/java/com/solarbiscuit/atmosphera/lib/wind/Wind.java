@@ -28,7 +28,7 @@ public final class Wind {
 
     public static void global(Level level, float partialTick, WindVector out) {
         // 0.14.0 (PF-X-8): on the render thread the same frame's global wind is computed once (the frame block, the
-        // clouds, the water and the foliage each asked for it); other threads are not cached
+        // sky, the water and the foliage each asked for it); other threads are not cached
         WindProvider current = provider;
         if (Thread.currentThread() != renderThread) {
             current.global(level, partialTick, out);
@@ -60,6 +60,12 @@ public final class Wind {
         renderThread = Thread.currentThread();
         frameStamp++;
         cachedLevel = null;
+    }
+
+    /** 0.17.0: the client leaves its level: the cache lets go of it now, not at the next world's first frame. */
+    public static void leaveLevel() {
+        cachedLevel = null;
+        cachedStamp = -1;
     }
 
     /** 0.11.9: the global wind at a world-clock time; see {@link WindProvider#globalAt}. */

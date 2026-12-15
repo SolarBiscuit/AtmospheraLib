@@ -51,12 +51,12 @@ public final class LibConfig {
                         + "OFF: LODs keep Voxy's own look. Restart the game to apply.");
         dhSupport = config.choice("dh_support", com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.Mode.AUTO, ChangeTier.LIVE,
                 "Distant Horizons support",
-                "AUTO: when Distant Horizons is installed, Atmosphera's clouds, haze and shafts stop at its LOD terrain, "
+                "AUTO: when Distant Horizons is installed, haze and shafts stop at its LOD terrain, "
                         + "the Atmosphera mods shade it, and a mod that owns the LOD fog replaces DH's fog. "
                         + "OFF: DH is left alone. Restart the game to apply.");
         dhTerrainProgram = config.toggle("dh_terrain_program", true, ChangeTier.LIVE, "Shading on Distant Horizons LODs",
-                "The Atmosphera mods' LOD shading (Lumis sunlight and shadows, Torrente water, Gale canopy, Atmosphera "
-                        + "cloud shadows; each keeps its own switch) runs inside Distant Horizons' terrain shader, as on "
+                "The Atmosphera mods' LOD shading (Lumis sunlight and shadows, Torrente water, Gale canopy; "
+                        + "each keeps its own switch) runs inside Distant Horizons' terrain shader, as on "
                         + "NeoVoxy. Off: DH's LODs keep DH's own look. Never with a shaderpack.");
         dhSurfacePass = config.toggle("dh_surface_pass", true, ChangeTier.LIVE, "Distant Horizons surface pass",
                 "Older way to shade Distant Horizons' LOD terrain: one pass over DH's colour before DH draws it, for "

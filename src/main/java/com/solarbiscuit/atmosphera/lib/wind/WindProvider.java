@@ -17,7 +17,7 @@ public interface WindProvider {
 
     /**
      * 0.11.9: the global wind at a given world-clock time ({@code AtmosClock.worldSeconds} units), for a simulation
-     * that steps at its own times (the synoptic cloud field on the server). Weather terms use the level's current
+     * that steps at its own times (Stratos's cloud field did until 0.5.6; nothing in the family asks now). Weather terms use the level's current
      * weather: only the clock terms follow {@code seconds}. The default ignores the time and returns the current
      * wind; a provider whose wind is a function of the clock overrides it.
      */

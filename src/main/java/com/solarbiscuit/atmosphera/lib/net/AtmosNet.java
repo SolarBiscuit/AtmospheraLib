@@ -57,8 +57,6 @@ public final class AtmosNet {
                 WeatherMessage::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(1, SettingsMessage.class, SettingsMessage::encode, SettingsMessage::decode,
                 SettingsMessage::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        // 0.11.9: the synoptic cloud field, on its own channel (see CloudFieldNet).
-        CloudFieldNet.init();
         // A player arriving in a level gets its weather and, at login, every published server setting.
         MinecraftForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer player) {

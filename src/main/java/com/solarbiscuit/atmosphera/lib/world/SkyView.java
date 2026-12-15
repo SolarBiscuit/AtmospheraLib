@@ -17,7 +17,7 @@ import java.util.function.IntSupplier;
 
 /**
  * The drawn sky as a map (0.8.0, for Atmosphera 0.4.0 "Mirror"): a latitude-longitude texture of the upper hemisphere,
- * sky and clouds together, in the game's display values like {@code atmos_SkyColor}. Water reflections (Torrente) read
+ * without clouds since Atmosphera 0.18.0, in the game's display values like {@code atmos_SkyColor}. Water reflections (Torrente) read
  * it with {@code vec3 atmos_skyView(vec3 dir)}; without a sky mod the function falls back to the fog-to-sky-colour
  * blend water used before.
  * <p>
@@ -34,7 +34,7 @@ import java.util.function.IntSupplier;
  * Frame slot {@code atmos_SkyView}: x 1 while a map is published.
  */
 public final class SkyView {
-    /** Texture unit of the map in Voxy LOD programs (cloud shadows use 10, Lumis 13-15, NeoVoxy 0-7). */
+    /** Texture unit of the map in Voxy LOD programs (Lumis 13-15, NeoVoxy 0-7). */
     public static final int LOD_UNIT = com.solarbiscuit.atmosphera.lib.compat.lod.LodUnits.SKY_VIEW;//11
 
     private static volatile IntSupplier provider;
@@ -119,7 +119,7 @@ public final class SkyView {
 
     private static final String BODY = """
             #define ATMOS_SKY_VIEW
-            // The drawn sky (and clouds) in a direction, in display values; without a sky mod the fog-to-sky blend.
+            // The drawn sky in a direction, in display values; without a sky mod the fog-to-sky blend.
             vec3 atmos_skyView(vec3 atmosDir) {
                 if (atmos_SkyView.x < 0.5) {
                     return mix(atmos_FogColor.rgb, atmos_SkyColor.rgb, smoothstep(0.0, 0.35, atmosDir.y));

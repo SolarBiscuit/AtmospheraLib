@@ -15,7 +15,7 @@ import java.util.List;
  * {@link DhEventListeners}), which are compiled against stand-ins of DH API classes ({@code src/stubs}) and loaded
  * only when DH is installed.
  * <ul>
- *   <li><b>Depth</b> for post passes that must stop at distant terrain (Atmosphera clouds and haze, Lumis shafts):
+ *   <li><b>Depth</b> for post passes that must stop at distant terrain (Atmosphera haze, Lumis shafts):
  *       {@link #depthTexture}, {@link #GLSL}. Frame slot {@code atmos_Dh}: x near plane, y far plane (blocks), z 1
  *       while DH drew LODs this frame or the last one.</li>
  *   <li><b>Textures</b> (0.12.0): the ids are re-read when DH recreates its textures
@@ -102,8 +102,6 @@ public final class DhBridge {
             }
             tryBind(bind, events, abstractEvents + "DhApiLevelUnloadEvent", "level unload", DhEventListeners::levelUnload);
             tryBind(bind, events, abstractEvents + "DhApiBeforeFogRenderEvent", "fog", DhEventListeners::fog);
-            tryBind(bind, events, abstractEvents + "DhApiBeforeGenericObjectRenderEvent", "clouds",
-                    DhEventListeners::clouds);
             tryBind(bind, events, abstractEvents + "DhApiBeforeApplyShaderRenderEvent", "surface pass",
                     DhEventListeners::surface);
             bindTerrainProgram(api);
@@ -116,7 +114,7 @@ public final class DhBridge {
         } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
             status = "API not usable: " + e;
             AtmospheraLib.LOGGER.warn("[Atmosphera] Distant Horizons is installed but its API could not be used ({}); "
-                    + "clouds and shafts will not stop at DH terrain", e.toString());
+                    + "haze and shafts will not stop at DH terrain", e.toString());
         }
     }
 
@@ -314,7 +312,6 @@ public final class DhBridge {
             return status;
         }
         return status + (fogCancels > 0 ? " | DH fog replaced" : "")
-                + (BOUND.contains("clouds") ? " | DH clouds: " + com.solarbiscuit.atmosphera.lib.compat.lod.LodHostClouds.describe() : "")
                 + (BOUND.contains("terrain program") ? " | LOD shading: " + DhTerrainProgram.status() : "")
                 + " | " + DhSurfacePass.describe();
     }

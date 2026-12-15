@@ -19,10 +19,10 @@ import java.nio.IntBuffer;
 
 /**
  * Large images streamed into textures (0.11.0 "Shared"; the moon map, nebulae and night-sky photographs each had a
- * copy): decoded off the render thread with stb_image, halved while larger than a detail size, uploaded in strips of
- * rows over several frames so no frame stalls, then mipmapped with up to 8x anisotropy.
+ * copy): decoded off the render thread with stb_image, scaled down to a detail size, uploaded in strips of rows over
+ * several frames so no frame stalls, then mipmapped with up to 8x anisotropy.
  * <p>
- * {@link #decode} and {@link #halve} run on any thread; {@link #allocate} and {@link #uploadRows} on the render
+ * {@link #decode}, {@link #halve} and {@link #fit} run on any thread; {@link #allocate} and {@link #uploadRows} on the render
  * thread. A {@link Decoded} holds native memory until {@link Decoded#free}.
  */
 public final class StreamedImage {
@@ -57,8 +57,8 @@ public final class StreamedImage {
     }
 
     /**
-     * Decodes a JPEG or PNG resource to {@code channels} channels and halves it while its larger side exceeds
-     * {@code maxSide}. Returns null (logged as a warning naming {@code what}) when it is missing or unreadable.
+     * Decodes a JPEG or PNG resource to {@code channels} channels and scales it down until its larger side is at most
+     * {@code maxSide}: halved while it is at least twice that, then scaled to it exactly. Returns null (logged as a warning naming {@code what}) when it is missing or unreadable.
      */
     public static Decoded decode(ResourceManager manager, ResourceLocation id, int channels, int maxSide, Logger logger,
                                  String what) {
@@ -90,8 +90,13 @@ public final class StreamedImage {
                 NativeMemory.free(file);
             }
             try {
-                while (Math.max(image.width, image.height) > maxSide) {
+                // 0.17.1 (LB-11): halving alone took a photo just over the limit to half its size (violet_core 4639 to
+                // 2319 pixels on HIGH, 4096); the last step now lands on the limit.
+                while (Math.max(image.width, image.height) >= 2 * maxSide) {
                     image = halve(image);
+                }
+                if (Math.max(image.width, image.height) > maxSide) {
+                    image = fit(image, maxSide);
                 }
             } catch (Throwable e) {
                 // 0.11.1: the image being halved is freed (it leaked when halving ran out of memory).
@@ -130,6 +135,71 @@ public final class StreamedImage {
         }
         in.free();
         return new Decoded(out, w, h, c, false);
+    }
+
+    /**
+     * Scales {@code in} down so that its larger side is {@code maxSide} (by less than 2; the other side keeps the aspect
+     * ratio, rounded): each output pixel is the area-weighted mean of the source pixels it covers. Frees {@code in}.
+     */
+    public static Decoded fit(Decoded in, int maxSide) {
+        int big = Math.max(in.width, in.height);
+        int w = Math.max(1, (int) Math.round((double) in.width * maxSide / big));
+        int h = Math.max(1, (int) Math.round((double) in.height * maxSide / big));
+        int c = in.channels;
+        Taps tx = new Taps(in.width, w);
+        Taps ty = new Taps(in.height, h);
+        ByteBuffer out = NativeMemory.alloc(w * h * c);
+        ByteBuffer src = in.pixels;
+        int stride = in.width * c;
+        float[] sum = new float[w * c];
+        for (int y = 0; y < h; y++) {
+            java.util.Arrays.fill(sum, 0f);
+            float[] wy = ty.weight[y];
+            for (int k = 0; k < wy.length; k++) {
+                int row = (ty.first[y] + k) * stride;
+                for (int x = 0; x < w; x++) {
+                    float[] wx = tx.weight[x];
+                    int at = row + tx.first[x] * c;
+                    for (int ch = 0; ch < c; ch++) {
+                        float v = 0f;
+                        for (int t = 0; t < wx.length; t++) {
+                            v += wx[t] * (src.get(at + t * c + ch) & 0xFF);
+                        }
+                        sum[x * c + ch] += wy[k] * v;
+                    }
+                }
+            }
+            int base = y * w * c;
+            for (int i = 0; i < sum.length; i++) {
+                out.put(base + i, (byte) Math.min(255, Math.round(sum[i])));
+            }
+        }
+        in.free();
+        return new Decoded(out, w, h, c, false);
+    }
+
+    /** For each output pixel of one axis: the first source pixel it covers and the share of each covered pixel. */
+    private static final class Taps {
+        final int[] first;
+        final float[][] weight;
+
+        Taps(int src, int dst) {
+            first = new int[dst];
+            weight = new float[dst][];
+            double step = (double) src / dst;
+            for (int i = 0; i < dst; i++) {
+                double a = i * step;
+                double b = Math.min(src, (i + 1) * step);
+                int j0 = (int) Math.floor(a);
+                int j1 = Math.max(j0, Math.min(src - 1, (int) Math.ceil(b) - 1));
+                float[] share = new float[j1 - j0 + 1];
+                for (int j = j0; j <= j1; j++) {
+                    share[j - j0] = (float) ((Math.min(j + 1, b) - Math.max(j, a)) / (b - a));
+                }
+                first[i] = j0;
+                weight[i] = share;
+            }
+        }
     }
 
     /**

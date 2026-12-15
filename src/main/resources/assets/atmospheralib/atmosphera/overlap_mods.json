@@ -15,7 +15,5 @@
   "ATMOSPHERIC_FOG": ["atmospherics"],
   "REFLECTIONS": [],
   "POST_PROCESS": [],
-  "CLOUDS": [],
-  "SKY": [],
-  "CLOUD_SHADOWS": []
+  "SKY": []
 }

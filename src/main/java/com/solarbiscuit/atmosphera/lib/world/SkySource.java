@@ -134,7 +134,7 @@ public final class SkySource {
     /**
      * Fills out[0..2] with the colour of sunlight at {@code altitude} (0.10.1, see {@link Provider#sunColor}) and
      * returns true; otherwise leaves {@code out} alone and returns false (no sky mod, or it does not model it). Shared
-     * by clouds and light (Lumis) so both have one sunset colour. Render thread.
+     * by the sky and light (Lumis) so both have one sunset colour. Render thread.
      */
     public static boolean sunColor(float altitude, float[] out) {
         if (!active() || !provider.sunColor(altitude, SUN)) {

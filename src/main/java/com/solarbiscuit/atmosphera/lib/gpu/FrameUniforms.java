@@ -97,12 +97,6 @@ public final class FrameUniforms {
                 FrameUniforms::writeWindAxes);
         lib("atmos_Column", "column field: x window size (0 = off), y min build height, zw window centre minus camera (0.5.0)",
                 com.solarbiscuit.atmosphera.lib.world.ColumnFieldShader::writeSlot);
-        lib("atmos_Cloud", "clouds (0.7.0): x sun cover 0..1, y moon cover, z low deck base (world y), w 1 while a cloud provider is active (world.CloudCover)",
-                com.solarbiscuit.atmosphera.lib.world.CloudCover::writeSlot);
-        lib("atmos_CloudShadow", "cloud shadow map (0.7.1): xy map centre minus camera, z 1 / map size (blocks), w 1 while published (world.CloudShadowShader)",
-                com.solarbiscuit.atmosphera.lib.world.CloudCover::writeShadowSlot);
-        lib("atmos_CloudShadow2", "cloud shadow map (0.7.1): x reference plane height, y camera height",
-                com.solarbiscuit.atmosphera.lib.world.CloudCover::writeShadowSlot2);
         lib("atmos_SkyView", "sky view map (0.8.0): x 1 while the sky mod publishes its map (world.SkyView)",
                 com.solarbiscuit.atmosphera.lib.world.SkyView::writeSlot);
         lib("atmos_Dh", "Distant Horizons (0.7.0): x near plane, y far plane (blocks), z 1 while DH draws LODs, w 0 (compat.dh.DhBridge)",

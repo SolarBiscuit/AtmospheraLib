@@ -447,7 +447,7 @@ public final class AtmosConfig {
         return new FeatureSwitch(enabled, respect);
     }
 
-    /** "Atmosphera clouds" becomes "Clouds" under "Atmosphera: " (the group names the mod already). */
+    /** "Atmosphera sky" becomes "Sky" under "Atmosphera: " (the group names the mod already). */
     private String withoutTitle(String name) {
         String prefix = title + " ";
         if (name.length() > prefix.length() && name.regionMatches(true, 0, prefix, 0, prefix.length())) {

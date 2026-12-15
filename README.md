@@ -69,7 +69,7 @@ The figures below are the project's own measurements, taken with the in-repo sce
 | 0.4.0 | Capacity | 128 uniform slots, more sampler units, the before-translucent stage, wind axes |
 | 0.5.0 | Shared world data | Column field, sun source |
 | 0.6.x | Temporal | Reprojection and history targets, dev clock override, config folder |
-| 0.7.x | Sky | Cloud, sky and Distant Horizons contracts, cloud shadows, the `SKY` stage and sky colour |
+| 0.7.x | Sky | Cloud, sky and Distant Horizons contracts, cloud shadows (the cloud parts removed in 0.17.0), the `SKY` stage and sky colour |
 | 0.8.x | Reload and sky view | `/atmosphera reload` and the reload key, the sky-view map for water and terrain, lightning flash for other mods, Atmospherics in the overlap list |
 | 0.9.x | Common side and options | Server-safe clock, wind and Weather service; settings screen polish (mod icons, one "defer" category, fixed page order); `SkySource.nightLight` |
 | 0.10.x (last: 0.10.1) | Settings | Settings in dropdown groups, also on Xenon's Reese's-style options screen; the vanilla settings screen; `SkySource.sunColor` and `atmos_SunColor` |

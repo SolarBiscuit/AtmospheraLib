@@ -64,12 +64,6 @@ public final class DevFlags {
      */
     public static final float[] CAMERA_SWEEP;
     /**
-     * Test of the LOD cloud shade ({@code lod_cloud_debug=1|2}, 0.13.4): LOD fragments that run the plain cloud shade
-     * show its inputs instead. 1: red cloud transmittance, green direct-sun share (sky squared times facing), blue 1
-     * while no map is published; 2: red sky light, green facing, blue geometric normal y (0.5 = level). 0 = off.
-     */
-    public static final int LOD_CLOUD_DEBUG;
-    /**
      * Test of the profiles ({@code profile_test=S:action:name,...}, 0.15.0): S seconds into the first world, {@code preset}
      * (low, medium, high for every mod), {@code save} or {@code load} (a custom profile), as the screens do. Empty = off.
      */
@@ -92,13 +86,6 @@ public final class DevFlags {
                 // No dev flags.
             }
         }
-        int cloudDebug;
-        try {
-            cloudDebug = Integer.parseInt(file.getProperty("lod_cloud_debug", "0").trim());
-        } catch (NumberFormatException e) {
-            cloudDebug = 0;
-        }
-        LOD_CLOUD_DEBUG = cloudDebug;
         PROFILE_TEST = file.getProperty("profile_test", "").trim();
         DEBUG_FEATURES = Boolean.getBoolean("atmospheralib.debugFeatures")
                 || Boolean.parseBoolean(file.getProperty("debug_features", "false").trim());

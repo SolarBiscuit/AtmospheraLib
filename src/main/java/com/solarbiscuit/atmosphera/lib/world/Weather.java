@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The weather service (0.9.0): what kind of weather it is, how heavy, and what comes next, in one place, so the
- * Atmosphera mods agree (clouds, wind, water, wetness, precipitation). Common code: it works on a server too.
+ * Atmosphera mods agree (sky, wind, water, wetness, precipitation). Common code: it works on a server too.
  * <p>
  * Vanilla only knows "raining" and "thundering", and its rain level always reaches 1. A weather mod (Stratos) decides
  * more on the server: a type and an intensity for each spell, and when the next change comes. It hands the state to

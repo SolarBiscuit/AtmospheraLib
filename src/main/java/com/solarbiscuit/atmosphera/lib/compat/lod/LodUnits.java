@@ -19,8 +19,7 @@ public final class LodUnits {
     public static final int FIRST = 8;
     public static final int LAST = 15;
 
-    /** The lib's own: cloud shadow map and sky view (unchanged since 0.6). */
-    public static final int CLOUD_SHADOW = 10;
+    /** The lib's own: the sky view (unchanged since 0.6; 10 was the cloud shadow map, free since 0.17.0). */
     public static final int SKY_VIEW = 11;
     /** 0.12.1: the shared LOD terrain field ({@code world.LodTerrain.GLSL_DECL}), bound by the lib. */
     public static final int LOD_TERRAIN = 12;
@@ -28,7 +27,6 @@ public final class LodUnits {
     private static final Map<Integer, String> OWNERS = new LinkedHashMap<>();
 
     static {
-        OWNERS.put(CLOUD_SHADOW, "atmospheralib:cloud_shadow");
         OWNERS.put(SKY_VIEW, "atmospheralib:sky_view");
         OWNERS.put(LOD_TERRAIN, "atmospheralib:lod_terrain");
     }

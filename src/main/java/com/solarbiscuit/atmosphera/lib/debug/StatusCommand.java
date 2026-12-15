@@ -207,12 +207,7 @@ public final class StatusCommand {
                 + com.solarbiscuit.atmosphera.lib.world.SunSource.describe());
         out.add(com.solarbiscuit.atmosphera.lib.gpu.AtmosGl.describe());
         out.addAll(com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.describe());
-        out.add("Clouds: " + (com.solarbiscuit.atmosphera.lib.world.CloudCover.active()
-                ? String.format(java.util.Locale.ROOT, "provider active, sun cover %.2f, moon cover %.2f",
-                        com.solarbiscuit.atmosphera.lib.world.CloudCover.sunCover(),
-                        com.solarbiscuit.atmosphera.lib.world.CloudCover.moonCover())
-                : "none") + ", shadow map " + com.solarbiscuit.atmosphera.lib.world.CloudCover.describeShadow()
-                + " | Distant Horizons: " + com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.status());
+        out.add("Distant Horizons: " + com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.status());
         out.add(com.solarbiscuit.atmosphera.lib.compat.lod.LodHost.describe(
                 com.solarbiscuit.atmosphera.lib.client.AtmosClient.frame()) + " | "
                 + com.solarbiscuit.atmosphera.lib.world.LodTerrain.describe());

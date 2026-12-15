@@ -27,7 +27,7 @@ import java.util.function.IntSupplier;
 
 /**
  * 0.12.0: the LOD surface pass on Distant Horizons. DH 3.2.0 has no hook in its terrain shaders, so the features that
- * shade NeoVoxy's LODs in their fragment stage (cloud shadows, Lumis's sun, Torrente's water) cannot reach DH's. This
+ * shade NeoVoxy's LODs in their fragment stage (Lumis's sun, Torrente's water) cannot reach DH's. This
  * pass runs once a frame on {@code DhApiBeforeApplyShaderRenderEvent}, after DH drew (and fogged) its LODs into its
  * colour texture and before it composites them, and rewrites that colour:
  * <ol>

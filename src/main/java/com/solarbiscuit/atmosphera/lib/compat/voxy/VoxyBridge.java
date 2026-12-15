@@ -392,7 +392,7 @@ public final class VoxyBridge {
     /**
      * How often a feature's LOD shading needs a new LOD image while the camera stands still, in frames a second (0 =
      * every frame). Without a call: 0 for {@link Capability#WAVING_FOLIAGE} (vertex sway), 30 for water shading and
-     * waves, 15 for everything else (sun angle, drifting cloud shadows). NeoVoxy 1.45.0+ reuses a still image at most
+     * waves, 15 for everything else (the sun's angle). NeoVoxy 1.45.0+ reuses a still image at most
      * 50 ms in any case. Any thread.
      */
     public static void setLodRefreshHz(AtmosFeature feature, int hz) {

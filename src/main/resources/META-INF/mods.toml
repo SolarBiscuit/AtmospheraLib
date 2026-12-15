@@ -34,3 +34,33 @@ license = "${mod_license}"
   versionRange = "*"
   ordering = "AFTER"
   side = "CLIENT"
+
+# 0.17.0: the cloud services are gone, and older builds of these mods call them. Their own range is open ([0.16.0,)), so
+# without this they would start and then crash; with it Forge names the mod to update. None of them is required.
+[[dependencies.${mod_id}]]
+  modId = "atmosphera"
+  mandatory = false
+  versionRange = "[0.18.0,)"
+  ordering = "NONE"
+  side = "BOTH"
+
+[[dependencies.${mod_id}]]
+  modId = "lumis"
+  mandatory = false
+  versionRange = "[0.15.7,)"
+  ordering = "NONE"
+  side = "BOTH"
+
+[[dependencies.${mod_id}]]
+  modId = "torrente"
+  mandatory = false
+  versionRange = "[0.6.3,)"
+  ordering = "NONE"
+  side = "BOTH"
+
+[[dependencies.${mod_id}]]
+  modId = "stratos"
+  mandatory = false
+  versionRange = "[0.6.0,)"
+  ordering = "NONE"
+  side = "BOTH"
