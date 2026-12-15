@@ -213,10 +213,42 @@ public final class FrameUniforms {
         return b;
     }
 
-    /** Remembers the terrain projection (needed by atmos_linearDepth). Called per terrain pass. */
+    /**
+     * Remembers the terrain projection's depth terms (needed by atmos_linearDepth). Called per terrain pass.
+     * 0.17.6: the terms of the untilted projection, {@link #depthM22} and {@link #depthM32}, not the matrix's own.
+     */
     public static void setProjection(Matrix4fc projection) {
-        m22 = projection.m22();
-        m32 = projection.m32();
+        m22 = depthM22(projection);
+        m32 = depthM32(projection);
+    }
+
+    /**
+     * proj[2][2] for {@code linear depth = m32 / (ndc z + m22)} (0.17.6). Vanilla multiplies the damage tilt (bobHurt, up
+     * to 14 degrees), view bobbing and the nausea warp into the projection matrix (perspective * M: M turns view space first).
+     * The matrix's own m22 is then the perspective's m22 times the cosine of the tilt, and the depth worked out from it
+     * is wrong past a few blocks at the peak of a hit (garbage beyond about 3 blocks at 14 degrees): Lumis's shafts drew
+     * white edge lines, and the water and rain depth fades jumped. With P = perspective * M (M affine, no z
+     * translation in vanilla), the z row is m22 * a + (0, 0, 0, m32) and the w row is -a, where a is M's third row;
+     * so m22 = -(z row . w row) / |w row|^2 over xyz. Equal to {@code projection.m22()} for an untilted matrix
+     * (an orthographic one, with no w row to read, is returned as it is).
+     */
+    public static float depthM22(Matrix4fc projection) {
+        float wx = projection.m03(), wy = projection.m13(), wz = projection.m23();
+        float ww = wx * wx + wy * wy + wz * wz;
+        if (ww < 1e-12f) {
+            return projection.m22();
+        }
+        return -(projection.m02() * wx + projection.m12() * wy + projection.m22() * wz) / ww;
+    }
+
+    /** proj[3][2] of the untilted projection (0.17.6, see {@link #depthM22}): the z row's w less m22 times a's w. */
+    public static float depthM32(Matrix4fc projection) {
+        return projection.m32() + depthM22(projection) * projection.m33();
+    }
+
+    /** The far clip distance of a perspective projection, tilted or not (0.17.6): m32 / (m22 + 1) of the untilted terms. */
+    public static float farPlane(Matrix4fc projection) {
+        return depthM32(projection) / (depthM22(projection) + 1f);
     }
 
     /** Writes and binds the block once per frame; later calls in the same frame only rebind. */
