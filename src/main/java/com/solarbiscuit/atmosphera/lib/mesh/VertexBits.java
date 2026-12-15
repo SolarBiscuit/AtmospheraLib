@@ -22,6 +22,12 @@ public final class VertexBits {
     private static int materialUsed;
     private static int lightUsed;
     private static boolean frozen;
+    /** 0.17.3 (LB-10): material fields kept in light bits, in allocation order; an array once frozen. */
+    private static final List<BitField> SPILLED = new ArrayList<>();
+    private static BitField[] spilled = new BitField[0];
+    private static int spillUsed;
+    /** The real material bits of a material word (the rest are spilled fields). */
+    public static final int MATERIAL_MASK = (1 << MATERIAL_BITS) - 1;
 
     private VertexBits() {
     }
@@ -37,6 +43,18 @@ public final class VertexBits {
     private static BitField allocate(BitField.Kind kind, String owner, String name, int width) {
         if (frozen) {
             throw new IllegalStateException("Atmosphera vertex bits must be allocated during mod construction");
+        }
+        if (kind == BitField.Kind.MATERIAL && width >= 1 && materialUsed + width > MATERIAL_BITS
+                && lightUsed + width <= LIGHT_BITS) {
+            // 0.17.3 (LB-10): the material bits are full; the field takes free light bits behind the same macro.
+            BitField field = new BitField(kind, owner, name, MATERIAL_BITS + spillUsed, width, lightUsed);
+            spillUsed += width;
+            lightUsed += width;
+            FIELDS.add(field);
+            SPILLED.add(field);
+            com.solarbiscuit.atmosphera.lib.AtmospheraLib.LOGGER.info("Material bits full: {}:{} uses light bits {}..{}.",
+                    owner, name, field.lightOffset(), field.lightOffset() + width - 1);
+            return field;
         }
         int used = kind == BitField.Kind.MATERIAL ? materialUsed : lightUsed;
         int limit = kind == BitField.Kind.MATERIAL ? MATERIAL_BITS : LIGHT_BITS;
@@ -56,6 +74,7 @@ public final class VertexBits {
 
     public static synchronized void freeze() {
         frozen = true;
+        spilled = SPILLED.toArray(new BitField[0]);
     }
 
     public static synchronized List<BitField> fields() {
@@ -69,6 +88,29 @@ public final class VertexBits {
             out.append(field.glslDefine());
         }
         return out.toString();
+    }
+
+    /** 0.17.3 (LB-10): the light bits of the spilled fields set in a material word (0 when there are none). */
+    public static int spillLight(int material) {
+        BitField[] fields = spilled;
+        if (fields.length == 0 || material >>> MATERIAL_BITS == 0) {
+            return 0;
+        }
+        int light = 0;
+        for (BitField field : fields) {
+            light |= field.get(material) << field.lightOffset();
+        }
+        return light;
+    }
+
+    /** Whether a mod owns a spilled field (its mesh features then need what light bits need). */
+    public static synchronized boolean spillsFor(String owner) {
+        for (BitField field : SPILLED) {
+            if (field.owner().equals(owner)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Packs 16 logical light bits into the spare bytes of a Sodium vertex light value. */

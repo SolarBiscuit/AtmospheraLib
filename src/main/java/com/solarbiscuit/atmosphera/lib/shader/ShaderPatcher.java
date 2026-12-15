@@ -79,6 +79,10 @@ public final class ShaderPatcher {
             return source;
         }
         String patched = vertex ? patchVertex(source) : patchFragment(source);
+        // 0.17.3 (LB-9): both stages at 4.60 or both at 3.30 (Sodium's defines follow the #version line).
+        if (com.solarbiscuit.atmosphera.lib.gpu.GlslVersion.terrain460()) {
+            patched = com.solarbiscuit.atmosphera.lib.gpu.GlslVersion.raise(patched);
+        }
         if (dump) {
             dump(name, patched);
         }
@@ -144,6 +148,7 @@ public final class ShaderPatcher {
                 out vec3 v_AtmosRelPos;
                 uint atmos_MaterialBits;
                 uint atmos_LightBits;
+                #define ATMOS_SPILL_BITS atmos_LightBits
                 // Lightmap coordinates without the Atmosphera bits (x block, y sky; 0..240, 16 per level).
                 ivec2 atmos_LightUV;
                 """ + ShaderSnippets.render(ShaderHook.VERT_DECL) + END + "\n";
@@ -170,6 +175,7 @@ public final class ShaderPatcher {
         String header = BEGIN + commonHeader() + """
                 flat in uint v_AtmosMaterialBits;
                 flat in uint v_AtmosLightBits;
+                #define ATMOS_SPILL_BITS v_AtmosLightBits
                 in vec3 v_AtmosRelPos;
                 #ifdef ATMOS_SCENE_DEPTH
                 uniform sampler2D atmos_SceneDepth;

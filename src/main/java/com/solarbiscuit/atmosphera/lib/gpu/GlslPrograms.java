@@ -33,10 +33,29 @@ public final class GlslPrograms {
     private GlslPrograms() {
     }
 
-    /** Compiles and links; returns 0 (and logs the GLSL error) on failure. */
+    /**
+     * Compiles and links; returns 0 (and logs the GLSL error) on failure. 0.17.3 (LB-9): a stage written for
+     * {@code #version 330 core} is compiled at 4.60 when {@link GlslVersion#use460()}, and at 3.30 again, with one WARN,
+     * when that fails.
+     */
     public static int compile(String owner, String vertexSource, String fragmentSource) {
-        int vs = shader(GL20C.GL_VERTEX_SHADER, owner, vertexSource);
-        int fs = shader(GL20C.GL_FRAGMENT_SHADER, owner, fragmentSource);
+        if (GlslVersion.use460()) {
+            String vertex = GlslVersion.raise(vertexSource);
+            String fragment = GlslVersion.raise(fragmentSource);
+            if (vertex != vertexSource || fragment != fragmentSource) {
+                int program = build(owner, vertex, fragment, true);
+                if (program != 0) {
+                    return program;
+                }
+                AtmospheraLib.LOGGER.warn("{} did not compile at GLSL 4.60 (above); compiled at 3.30 instead.", owner);
+            }
+        }
+        return build(owner, vertexSource, fragmentSource, false);
+    }
+
+    private static int build(String owner, String vertexSource, String fragmentSource, boolean trial) {
+        int vs = shader(GL20C.GL_VERTEX_SHADER, owner, vertexSource, trial);
+        int fs = shader(GL20C.GL_FRAGMENT_SHADER, owner, fragmentSource, trial);
         if (vs == 0 || fs == 0) {
             if (vs != 0) GL20C.glDeleteShader(vs);
             if (fs != 0) GL20C.glDeleteShader(fs);
@@ -51,7 +70,11 @@ public final class GlslPrograms {
         GL20C.glDeleteShader(vs);
         GL20C.glDeleteShader(fs);
         if (GL20C.glGetProgrami(program, GL20C.GL_LINK_STATUS) == GL11C.GL_FALSE) {
-            AtmospheraLib.LOGGER.error("Linking {} failed: {}", owner, GL20C.glGetProgramInfoLog(program));
+            if (trial) {
+                AtmospheraLib.LOGGER.warn("Linking {} at GLSL 4.60 failed: {}", owner, GL20C.glGetProgramInfoLog(program));
+            } else {
+                AtmospheraLib.LOGGER.error("Linking {} failed: {}", owner, GL20C.glGetProgramInfoLog(program));
+            }
             GL20C.glDeleteProgram(program);
             return 0;
         }
@@ -105,13 +128,18 @@ public final class GlslPrograms {
         }
     }
 
-    private static int shader(int type, String owner, String source) {
+    private static int shader(int type, String owner, String source, boolean trial) {
         int shader = GL20C.glCreateShader(type);
         GL20C.glShaderSource(shader, source);
         GL20C.glCompileShader(shader);
         if (GL20C.glGetShaderi(shader, GL20C.GL_COMPILE_STATUS) == GL11C.GL_FALSE) {
-            AtmospheraLib.LOGGER.error("Compiling {} ({}) failed: {}", owner,
-                    type == GL20C.GL_VERTEX_SHADER ? "vertex" : "fragment", GL20C.glGetShaderInfoLog(shader));
+            String stage = type == GL20C.GL_VERTEX_SHADER ? "vertex" : "fragment";
+            if (trial) {
+                AtmospheraLib.LOGGER.warn("Compiling {} ({}) at GLSL 4.60 failed: {}", owner, stage,
+                        GL20C.glGetShaderInfoLog(shader));
+            } else {
+                AtmospheraLib.LOGGER.error("Compiling {} ({}) failed: {}", owner, stage, GL20C.glGetShaderInfoLog(shader));
+            }
             GL20C.glDeleteShader(shader);
             return 0;
         }

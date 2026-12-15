@@ -17,7 +17,7 @@ This is the feature set AtmospheraLib will have when its [roadmap](#roadmap) is 
 ### Terrain shader patching
 
 - **One owner for the terrain programs.** GLSL snippets from the feature mods are injected into the Embeddium and Xenon chunk programs, the NeoVoxy LOD programs and the translucent pass, for every define combination. A missing anchor disables the one feature that needs it, with a log line, and never crashes.
-- **Spare vertex bits.** Five material bits per quad and sixteen light bits per vertex, handed out by name so mods never collide.
+- **Spare vertex bits.** Five material bits per quad and sixteen light bits per vertex, handed out by name so mods never collide. A material field that no longer fits takes free light bits behind the same name.
 - **Mesh hooks.** Mods classify blocks and fluids while chunks are built, from an immutable snapshot, and read neighbours through a fast path inside the section's two-block margin. The library asks each hook once per block.
 - **Overlap guard.** An active shaderpack, or another mod that draws terrain, switches the affected features off with a clear reason and no repeated warnings.
 

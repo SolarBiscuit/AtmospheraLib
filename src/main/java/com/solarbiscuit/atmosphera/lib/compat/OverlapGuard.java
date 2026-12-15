@@ -86,7 +86,9 @@ public final class OverlapGuard {
             if (env.amdiumActive()) {
                 return "AMDium draws terrain (needs AMDium's Atmosphera hook)";
             }
-            if (feature.uses(AtmosFeature.Uses.LIGHT_BITS) && !env.compactVertexFormat()) {
+            boolean lightBits = feature.uses(AtmosFeature.Uses.LIGHT_BITS) || feature.uses(AtmosFeature.Uses.MESH_BITS)
+                    && com.solarbiscuit.atmosphera.lib.mesh.VertexBits.spillsFor(feature.ownerModId());
+            if (lightBits && !env.compactVertexFormat()) {
                 return "needs Xenon's compact vertex format";
             }
         }

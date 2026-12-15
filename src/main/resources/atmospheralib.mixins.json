@@ -19,6 +19,7 @@
     "sodium.DefaultChunkRendererMixin",
     "sodium.FluidRendererMixin",
     "sodium.MaterialMixin",
+    "sodium.MeshingTaskMixin",
     "sodium.OptionPageFrameMixin",
     "sodium.ReesesOptionPageFrameMixin",
     "sodium.ReesesScreenAccessor",

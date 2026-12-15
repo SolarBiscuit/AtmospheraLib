@@ -193,11 +193,12 @@ public final class StatusCommand {
         int light = 0;
         StringBuilder fields = new StringBuilder();
         for (BitField field : VertexBits.fields()) {
-            if (field.kind() == BitField.Kind.MATERIAL) material += field.width(); else light += field.width();
+            if (field.kind() == BitField.Kind.MATERIAL && !field.spilled()) material += field.width(); else light += field.width();
             fields.append(fields.isEmpty() ? "" : ", ").append(field);
         }
         out.add("Vertex bits: material " + material + "/" + VertexBits.MATERIAL_BITS + ", light " + light + "/"
                 + VertexBits.LIGHT_BITS + (fields.isEmpty() ? "" : " (" + fields + ")"));
+        out.add("GLSL: " + com.solarbiscuit.atmosphera.lib.gpu.GlslVersion.describe());
         out.add("Shader: " + ShaderSnippets.count() + " snippets, AtmosFrame " + FrameUniforms.slotCount() + " vec4, "
                 + PostPasses.count() + " post passes | mesh hooks running: " + state.blockHooks().length + " block, "
                 + state.fluidHooks().length + " fluid");

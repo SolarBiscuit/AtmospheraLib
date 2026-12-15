@@ -1,0 +1,105 @@
+package com.solarbiscuit.atmosphera.lib.mesh;
+
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+
+/**
+ * 0.17.4 (T-16, PF-X-1): which chunk sections hold fluid quads a fluid hook marked (Torrente's water). Written when a
+ * section's mesh is built ({@code MeshingTaskMixin}, chunk-builder threads), read once a frame at the start of the
+ * translucent pass, where the lib skips the scene copies when no marked section is in the frame's culled draw list
+ * ({@link com.solarbiscuit.atmosphera.lib.gpu.SceneTextures#fluidOnly}). One 256-bit mask per render region (8 x 4 x 8
+ * sections), indexed like Xenon's own section index. A section counts from the build that wrote its marked quads, a
+ * frame or two before its new mesh is drawn; the copy check is therefore conservative when water appears and may miss
+ * one frame where the last water quad of a section was just removed.
+ */
+public final class FluidSections {
+    private static final Long2ObjectOpenHashMap<long[]> REGIONS = new Long2ObjectOpenHashMap<>();
+    private static final ThreadLocal<boolean[]> WROTE = ThreadLocal.withInitial(() -> new boolean[1]);
+    private static int marked;
+    /** True once a section build was seen: before that (or if the mixin did not apply) nothing is known. */
+    private static volatile boolean tracking;
+    /** 0.17.5: the last frame whose culled draw list held a marked section (render thread). */
+    private static long seenFrame = -1;
+
+    private FluidSections() {
+    }
+
+    /** A section build starts on this thread. */
+    public static void begin() {
+        WROTE.get()[0] = false;
+        tracking = true;
+    }
+
+    /** Whether builds are being recorded at all. */
+    public static boolean tracking() {
+        return tracking;
+    }
+
+    /** This thread wrote a fluid quad with hook bits. */
+    public static void mark() {
+        WROTE.get()[0] = true;
+    }
+
+    /** The build of section {@code index} of region {@code regionKey} finished (not canceled). */
+    public static void end(long regionKey, int index) {
+        boolean water = WROTE.get()[0];
+        long bit = 1L << (index & 63);
+        int word = (index >> 6) & 3;
+        synchronized (REGIONS) {
+            long[] bits = REGIONS.get(regionKey);
+            if (water) {
+                if (bits == null) {
+                    bits = new long[4];
+                    REGIONS.put(regionKey, bits);
+                }
+                if ((bits[word] & bit) == 0) {
+                    bits[word] |= bit;
+                    marked++;
+                }
+            } else if (bits != null && (bits[word] & bit) != 0) {
+                bits[word] &= ~bit;
+                marked--;
+                if ((bits[0] | bits[1] | bits[2] | bits[3]) == 0) {
+                    REGIONS.remove(regionKey);
+                }
+            }
+        }
+    }
+
+    /** The marked sections of a region (render thread; the array is live: read it at once), or null. */
+    public static long[] region(long regionKey) {
+        synchronized (REGIONS) {
+            return REGIONS.get(regionKey);
+        }
+    }
+
+    public static boolean has(long[] bits, int index) {
+        return (bits[(index >> 6) & 3] & (1L << (index & 63))) != 0;
+    }
+
+    /** Leaving a level: every section is rebuilt in the next one. */
+    public static void clear() {
+        synchronized (REGIONS) {
+            REGIONS.clear();
+            marked = 0;
+        }
+    }
+
+    /** The translucent pass of {@code frame} found a marked section in its draw list (or nothing is tracked). */
+    public static void seen(long frame) {
+        seenFrame = frame;
+    }
+
+    /**
+     * Whether marked water was on screen in this frame or the last (render thread). Passes drawn before terrain (the
+     * sky stage) only know the last frame's answer; use it only for work with a fallback in the frame it is skipped.
+     */
+    public static boolean seenRecently(long frame) {
+        return seenFrame >= 0 && frame - seenFrame <= 1;
+    }
+
+    public static int marked() {
+        synchronized (REGIONS) {
+            return marked;
+        }
+    }
+}

@@ -226,6 +226,7 @@ public final class FrameUniforms {
             return;
         }
         lastFrame = frame;
+        GlslVersion.terrainFrame();
         List<Slot> slots = frozen;
         if (slots == null) {
             return;

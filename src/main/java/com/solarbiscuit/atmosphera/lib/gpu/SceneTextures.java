@@ -33,6 +33,21 @@ public final class SceneTextures {
     private static final Copy DEPTH = new Copy("scene depth", true);
     private static final Copy COLOR = new Copy("scene colour", false);
 
+    /** 0.17.4 (T-16): features that read the copies only on fluid surfaces their fluid hook marks. */
+    private static final java.util.Set<com.solarbiscuit.atmosphera.lib.feature.AtmosFeature> FLUID_ONLY =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.List<java.util.function.BooleanSupplier> DEMANDS =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    /** Dev flag {@code scene_copy_skip=false}: always copy, as before 0.17.4 (for A/Bs). */
+    private static final boolean SKIP = !"false".equals(com.solarbiscuit.atmosphera.lib.client.DevFlags.text("scene_copy_skip", "true"));
+    private static Object fluidOnlyState;
+    private static boolean fluidOnlyCached;
+    private static long copyFrames;
+    private static long skippedFrames;
+    /** Frames that could not skip: a feature needs the copies anyway, or a section with water was on screen. */
+    private static long keptByFeature;
+    private static long keptByWater;
+
     private SceneTextures() {
     }
 
@@ -57,8 +72,71 @@ public final class SceneTextures {
         return COLOR.valid ? COLOR.texture : 0;
     }
 
+    /**
+     * 0.17.4 (T-16): the feature reads the copies only on fluid surfaces that its fluid hook marks (Torrente's water). In
+     * a frame where every active feature that needs a copy is such a feature, no {@link #demand} holds and no section
+     * with a marked fluid quad is in the culled translucent draw list, neither copy is taken (both stay allocated and
+     * read as not valid until the next copy).
+     */
+    public static void fluidOnly(com.solarbiscuit.atmosphera.lib.feature.AtmosFeature feature) {
+        FLUID_ONLY.add(feature);
+        fluidOnlyState = null;
+    }
+
+    /** 0.17.4 (T-16): the copies are also needed while this holds (render thread, once a frame; keep it cheap). */
+    public static void demand(java.util.function.BooleanSupplier needed) {
+        DEMANDS.add(needed);
+    }
+
+    /** Whether this frame's copies depend only on marked fluid being on screen (see {@link #fluidOnly}). */
+    public static boolean skippable(com.solarbiscuit.atmosphera.lib.state.AtmosState state) {
+        if (!SKIP || !com.solarbiscuit.atmosphera.lib.mesh.FluidSections.tracking()) {
+            return false;
+        }
+        if (state != fluidOnlyState) {
+            boolean only = true;
+            for (com.solarbiscuit.atmosphera.lib.feature.AtmosFeature feature
+                    : com.solarbiscuit.atmosphera.lib.feature.FeatureRegistry.all()) {
+                if (state.isActive(feature) && !FLUID_ONLY.contains(feature)
+                        && (feature.uses(com.solarbiscuit.atmosphera.lib.feature.AtmosFeature.Uses.SCENE_DEPTH)
+                        || feature.uses(com.solarbiscuit.atmosphera.lib.feature.AtmosFeature.Uses.SCENE_COLOR))) {
+                    only = false;
+                    break;
+                }
+            }
+            fluidOnlyCached = only;
+            fluidOnlyState = state;
+        }
+        if (!fluidOnlyCached) {
+            keptByFeature++;
+            return false;
+        }
+        for (int i = 0; i < DEMANDS.size(); i++) {
+            if (DEMANDS.get(i).getAsBoolean()) {
+                keptByFeature++;
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A frame where water was on screen (the copies were taken for it). */
+    public static void keptForWater() {
+        keptByWater++;
+    }
+
+    /** No marked fluid on screen this frame: no copy is taken; both read as not valid until the next one. */
+    public static void skipFrame() {
+        DEPTH.valid = false;
+        COLOR.valid = false;
+        skippedFrames++;
+    }
+
     /** Called at the start of the translucent terrain pass with what the active features need. */
     public static void copyBeforeTranslucent(boolean depth, boolean color) {
+        if (depth || color) {
+            copyFrames++;
+        }
         if (!depth) {
             DEPTH.release();
         }
@@ -116,7 +194,11 @@ public final class SceneTextures {
     }
 
     public static String describe() {
-        return "depth " + DEPTH.describe() + ", colour " + COLOR.describe();
+        long all = copyFrames + skippedFrames;
+        return "depth " + DEPTH.describe() + ", colour " + COLOR.describe() + (all == 0 ? "" : ", skipped in "
+                + Math.round(100.0 * skippedFrames / all) + "% of frames (no water on screen; kept for water on screen "
+                + Math.round(100.0 * keptByWater / all) + "%, for a feature " + Math.round(100.0 * keptByFeature / all)
+                + "%; " + com.solarbiscuit.atmosphera.lib.mesh.FluidSections.marked() + " sections hold water)");
     }
 
     private static final class Copy {

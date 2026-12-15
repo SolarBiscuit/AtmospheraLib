@@ -264,7 +264,11 @@ public final class LodTerrain {
         if (rebuildWanted) {
             rebuildWanted = false;
             if (VoxyBridge.lodColumnsAvailable()) {
-                VoxyBridge.requestRendererRebuild("AtmospheraLib LOD terrain: collect distant terrain heights");
+                // 0.17.4: a remesh in place, not a renderer rebuild. NeoVoxy builds its renderer at join before the
+                // field is held, so the sections built until then never reported; the rebuild threw away that
+                // renderer 2-3 s after it was made, and NeoVoxy logged "Tried executing on a dead service" for the
+                // mesh jobs still being offered to it (RatPack 2.9, 2026-12-15). NeoVoxy before 1.47.2 still rebuilds
+                VoxyBridge.requestSectionRemesh("AtmospheraLib LOD terrain: collect distant terrain heights");
             }
             com.solarbiscuit.atmosphera.lib.compat.dh.DhTerrainFeed.restart();
         }

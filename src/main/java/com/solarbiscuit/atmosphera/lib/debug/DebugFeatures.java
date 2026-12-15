@@ -161,6 +161,7 @@ public final class DebugFeatures {
                 .provides(Capability.DEBUG)
                 .uses(AtmosFeature.Uses.TERRAIN_SHADER, AtmosFeature.Uses.MESH_BITS, AtmosFeature.Uses.SCENE_DEPTH)
                 .switchedBy(LibConfig.debugWater).register();
+        com.solarbiscuit.atmosphera.lib.gpu.SceneTextures.fluidOnly(feature);
         int bits = water.set(0, 1);
         MeshHooks.registerFluid(feature, (state, pos, level) -> state.is(FluidTags.WATER) ? bits : 0);
         ShaderSnippets.register(feature, ShaderHook.FRAG_PRE_FOG, ShaderSnippets.PASS_TRANSLUCENT, 0, """

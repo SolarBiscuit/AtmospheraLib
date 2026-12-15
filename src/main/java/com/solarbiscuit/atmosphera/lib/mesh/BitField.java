@@ -16,8 +16,15 @@ public final class BitField {
     private final int offset;
     private final int width;
     private final int mask;
+    /** 0.17.3 (LB-10): where a spilled material field sits in the light bits; -1 for every other field. */
+    private final int lightOffset;
 
     BitField(Kind kind, String owner, String name, int offset, int width) {
+        this(kind, owner, name, offset, width, -1);
+    }
+
+    BitField(Kind kind, String owner, String name, int offset, int width, int lightOffset) {
+        this.lightOffset = lightOffset;
         this.kind = kind;
         this.owner = owner;
         this.name = name;
@@ -46,6 +53,19 @@ public final class BitField {
         return width;
     }
 
+    /**
+     * 0.17.3 (LB-10): a material field that did not fit in the 5 material bits and lives in free light bits. Hooks
+     * still {@link #set} it in their material bits (above bit 4) and shaders still read it through {@link #glslMacro()};
+     * the lib moves it. Per vertex instead of per quad, and 0 on LOD terrain.
+     */
+    public boolean spilled() {
+        return lightOffset >= 0;
+    }
+
+    public int lightOffset() {
+        return lightOffset;
+    }
+
     /** Writes {@code value} into this field of {@code bits}. */
     public int set(int bits, int value) {
         return (bits & ~(mask << offset)) | ((value & mask) << offset);
@@ -66,11 +86,17 @@ public final class BitField {
     }
 
     String glslDefine() {
+        if (spilled()) {
+            // The argument (atmos_MaterialBits or v_AtmosMaterialBits) is not used: ATMOS_SPILL_BITS is the light bits
+            // of the same stage, defined by ShaderPatcher.
+            return "#define " + glslMacro() + "(bits) (((ATMOS_SPILL_BITS) >> " + lightOffset + "u) & " + mask + "u)\n";
+        }
         return "#define " + glslMacro() + "(bits) (((bits) >> " + offset + "u) & " + mask + "u)\n";
     }
 
     @Override
     public String toString() {
-        return kind.name().toLowerCase(Locale.ROOT) + " " + owner + ":" + name + " [" + offset + ".." + (offset + width - 1) + "]";
+        return kind.name().toLowerCase(Locale.ROOT) + " " + owner + ":" + name + " [" + offset + ".." + (offset + width - 1) + "]"
+                + (spilled() ? " in light bits [" + lightOffset + ".." + (lightOffset + width - 1) + "]" : "");
     }
 }

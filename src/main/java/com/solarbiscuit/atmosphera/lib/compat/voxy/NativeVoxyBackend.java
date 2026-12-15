@@ -104,6 +104,22 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
         }
     }
 
+    /**
+     * 0.17.4: NeoVoxy's in-place remesh (API 6, NeoVoxy 1.47.2): every loaded LOD section meshes and reports again,
+     * the renderer stays. False when this NeoVoxy has no such call (the caller then asks for the full rebuild).
+     */
+    boolean requestSectionRemesh(String reason) {
+        try {
+            Class.forName(API).getMethod("requestSectionRemesh", String.class).invoke(null, reason);
+            return true;
+        } catch (NoSuchMethodException e) {
+            return false;
+        } catch (ReflectiveOperationException | LinkageError e) {
+            AtmospheraLib.LOGGER.info("Could not ask NeoVoxy to remesh its LOD sections ({}): {}", reason, e.toString());
+            return false;
+        }
+    }
+
     /** NeoVoxy's shader-only rebuild when its API exists; otherwise changes apply with the next renderer reload. */
     static void requestShaderRebuildIfAvailable(String reason) {
         try {

@@ -32,7 +32,25 @@ public abstract class DefaultChunkRendererMixin {
         FrameUniforms.setProjection(matrices.projection());
         if (pass.isReverseOrder() && !AtmosClient.stopped()) {
             AtmosState state = AtmosState.current();
-            SceneTextures.copyBeforeTranslucent(state.sceneDepth(), state.sceneColor());
+            // 0.17.5 (T-16): marked water in this frame's culled draw list (looked up once a frame; also read by passes
+            // with a per-pixel fallback, Torrente's caustic map, through FluidSections.seenRecently).
+            boolean water = !com.solarbiscuit.atmosphera.lib.mesh.FluidSections.tracking() || atmos$markedFluidVisible(renderLists);
+            if (water) {
+                com.solarbiscuit.atmosphera.lib.mesh.FluidSections.seen(AtmosClient.frame());
+            }
+            boolean skip = false;
+            if ((state.sceneDepth() || state.sceneColor()) && SceneTextures.skippable(state)) {
+                skip = !water;
+                if (!skip) {
+                    SceneTextures.keptForWater();
+                }
+            }
+            if (skip) {
+                // 0.17.4 (T-16): no water on screen, so nothing reads the copies this frame.
+                SceneTextures.skipFrame();
+            } else {
+                SceneTextures.copyBeforeTranslucent(state.sceneDepth(), state.sceneColor());
+            }
             // The frame block first, so BEFORE_TRANSLUCENT passes read this frame's values (0.4.0).
             FrameUniforms.update(AtmosClient.frame());
             AtmosClient.runBeforeTranslucent(matrices.projection(), matrices.modelView());
@@ -54,6 +72,31 @@ public abstract class DefaultChunkRendererMixin {
             return;
         }
         com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.end(pass.isReverseOrder() ? "terrain_translucent" : atmos$opaqueSection(pass));
+    }
+
+    /** 0.17.4 (T-16): whether a section with a marked fluid quad is in this frame's culled draw list. */
+    @org.spongepowered.asm.mixin.Unique
+    private static boolean atmos$markedFluidVisible(ChunkRenderListIterable renderLists) {
+        java.util.Iterator<me.jellysquid.mods.sodium.client.render.chunk.lists.ChunkRenderList> lists = renderLists.iterator(false);
+        while (lists.hasNext()) {
+            me.jellysquid.mods.sodium.client.render.chunk.lists.ChunkRenderList list = lists.next();
+            me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegion region = list.getRegion();
+            long[] bits = com.solarbiscuit.atmosphera.lib.mesh.FluidSections.region(net.minecraft.core.SectionPos.asLong(
+                    region.getChunkX(), region.getChunkY(), region.getChunkZ()));
+            if (bits == null) {
+                continue;
+            }
+            me.jellysquid.mods.sodium.client.util.iterator.ByteIterator sections = list.sectionsWithGeometryIterator(false);
+            if (sections == null) {
+                continue;
+            }
+            while (sections.hasNext()) {
+                if (com.solarbiscuit.atmosphera.lib.mesh.FluidSections.has(bits, sections.nextByteAsInt())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** The same split as the pass defines ({@code ChunkShaderOptionsMixin}): cutout passes discard fragments. */

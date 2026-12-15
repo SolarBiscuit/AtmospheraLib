@@ -79,6 +79,8 @@ public final class AtmosClient {
         com.solarbiscuit.atmosphera.lib.wind.Wind.leaveLevel();
         // At shutdown the library has freed the texture already; the delete is then skipped quietly.
         com.solarbiscuit.atmosphera.lib.world.ColumnField.release();
+        // 0.17.4: the sections that hold water are those of the next level's builds.
+        com.solarbiscuit.atmosphera.lib.mesh.FluidSections.clear();
         for (Runnable listener : LEAVE_LEVEL) {
             try {
                 listener.run();

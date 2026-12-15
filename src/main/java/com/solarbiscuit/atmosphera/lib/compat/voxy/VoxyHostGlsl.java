@@ -33,6 +33,8 @@ public final class VoxyHostGlsl {
         state.forEachFeatureDefine(macro -> out.append("#define ").append(macro).append('\n'));
         out.append(FrameUniforms.glslBlockWithBinding());
         out.append(VertexBits.glslDefines());
+        // 0.17.3 (LB-10): spilled material fields read 0 on LOD terrain (LODs carry only the 5 material bits).
+        out.append("#ifndef ATMOS_SPILL_BITS\n#define ATMOS_SPILL_BITS 0u\n#endif\n");
         out.append("""
                 // World position from a camera-relative one (x/z wrapped every 4096 blocks), as on Xenon.
                 vec3 atmos_worldPos(vec3 relativePos) {

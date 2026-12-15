@@ -221,6 +221,23 @@ public final class VoxyBridge {
         }
     }
 
+    /** 0.17.4: in-place remesh reasons since the last flush (a full rebuild in the same flush covers them). */
+    private static final java.util.Set<String> PENDING_REMESH = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 0.17.4: asks NeoVoxy to mesh every loaded LOD section again without tearing its renderer down (NeoVoxy 1.47.2,
+     * API 6), for a feature that only needs the sections to report again (columns, emitters) because it started after
+     * they were built. Older NeoVoxy gets the full rebuild instead. Held until the next frame like
+     * {@link #requestRendererRebuild}, and counted as a rebuild request by {@link #nanosSinceRebuildRequest}.
+     * Render thread.
+     */
+    public static void requestSectionRemesh(String reason) {
+        if (backend instanceof NativeVoxyBackend) {
+            PENDING_REMESH.add(reason);
+            rebuildRequestedNs = System.nanoTime();
+        }
+    }
+
     private static volatile long rebuildRequestedNs = System.nanoTime() - 3_600_000_000_000L;
 
     /** 0.12.1: nanoseconds since anyone (the lib's LOD terrain field included) last asked for a renderer rebuild. */
@@ -230,25 +247,32 @@ public final class VoxyBridge {
 
     /** 0.11.4: sends the held rebuild requests as one (render tick start, from {@code AtmosClient}). */
     public static void flushRendererRebuild() {
-        if (PENDING_REBUILD.isEmpty()) {
+        if (PENDING_REBUILD.isEmpty() && PENDING_REMESH.isEmpty()) {
             return;
         }
         net.minecraft.client.multiplayer.ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+        String reason = drain(PENDING_REBUILD);
+        String remeshReason = drain(PENDING_REMESH);
+        if (level == null || com.solarbiscuit.atmosphera.lib.client.AtmosClient.leaving(level)
+                || !(backend instanceof NativeVoxyBackend nativeBackend)) {
+            return;
+        }
+        if (reason != null) {
+            // 0.17.4: a full rebuild meshes every section too, so it answers the remesh requests of the same frame
+            nativeBackend.requestRendererRebuild(remeshReason == null ? reason : reason + "; " + remeshReason);
+        } else if (remeshReason != null && !nativeBackend.requestSectionRemesh(remeshReason)) {
+            nativeBackend.requestRendererRebuild(remeshReason);
+        }
+    }
+
+    /** The reasons joined with "; ", removed from {@code pending}; null when there were none. */
+    private static String drain(java.util.Set<String> pending) {
         java.util.List<String> reasons = new java.util.ArrayList<>();
-        for (java.util.Iterator<String> it = PENDING_REBUILD.iterator(); it.hasNext(); ) {
+        for (java.util.Iterator<String> it = pending.iterator(); it.hasNext(); ) {
             reasons.add(it.next());
             it.remove();
         }
-        if (reasons.isEmpty()) {
-            return;
-        }
-        String reason = String.join("; ", reasons);
-        if (level == null || com.solarbiscuit.atmosphera.lib.client.AtmosClient.leaving(level)) {
-            return;
-        }
-        if (backend instanceof NativeVoxyBackend nativeBackend) {
-            nativeBackend.requestRendererRebuild(reason);
-        }
+        return reasons.isEmpty() ? null : String.join("; ", reasons);
     }
 
     /** Client setup, after the registries are frozen. Render thread. */

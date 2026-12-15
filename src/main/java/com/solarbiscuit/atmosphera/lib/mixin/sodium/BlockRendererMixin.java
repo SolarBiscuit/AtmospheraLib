@@ -110,6 +110,12 @@ public abstract class BlockRendererMixin {
             }
             this.atmos$state = blockState;
         }
+        // 0.17.3 (LB-10): spilled material fields go to the light bits, written per vertex below.
+        int spill = VertexBits.spillLight(material);
+        if (spill != 0) {
+            material &= VertexBits.MATERIAL_MASK;
+            light |= spill;
+        }
         this.atmos$hooks = lightHooks;
         this.atmos$materialBits = material;
         this.atmos$lightBits = light;

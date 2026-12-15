@@ -13,6 +13,8 @@ public final class LibConfig {
     public static AtmosOption<Boolean> gpuTimers;
     public static AtmosOption<Boolean> perfCounters;
     public static AtmosOption<Boolean> dumpShaders;
+    /** 0.17.3 (LB-9): 3.30 programs compiled at GLSL 4.60 on a GL 4.6 context. */
+    public static AtmosOption<Boolean> glsl460;
     public static AtmosOption<Boolean> debugLine;
     public static AtmosOption<com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.Mode> voxyBackend;
     /** 0.12.0: Distant Horizons support (AUTO/OFF, restart). */
@@ -44,6 +46,11 @@ public final class LibConfig {
                 "Show how many Atmosphera features run, and the shaderpack state, on the F3 screen.");
         dumpShaders = config.toggle("dump_shaders", false, ChangeTier.RECOMPILE, "Dump patched shaders",
                 "Write the patched terrain shaders to logs/atmospheralib-shaders/ when they are compiled (for debugging).");
+        glsl460 = config.toggle("glsl_460", true, ChangeTier.RECOMPILE, "GLSL 4.60",
+                "With OpenGL 4.6, the Atmosphera mods' terrain and screen shaders are compiled as GLSL 4.60 (newer "
+                        + "functions for later features; no change in look or speed). Off: GLSL 3.30, as before 0.17.3. "
+                        + "A screen shader that fails at 4.60 falls back to 3.30 by itself. Screen shaders follow after a "
+                        + "restart or /atmosphera reload shaders.");
         voxyBackend = config.choice("voxy_backend", com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.Mode.AUTO, ChangeTier.LIVE,
                 "Voxy LOD shading",
                 "How Torrente water and Gale sway reach Voxy's distant LOD terrain, so it matches the terrain nearby. "
