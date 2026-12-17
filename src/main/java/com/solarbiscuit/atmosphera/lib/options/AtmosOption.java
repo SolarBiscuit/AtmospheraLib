@@ -136,6 +136,29 @@ public final class AtmosOption<T> {
         return tier;
     }
 
+    /** 0.17.7: a slider whose lowest value 0 reads "Off" instead of "0" or "0%". */
+    boolean offAtZero;
+
+    /**
+     * 0.17.7: the slider shows "Off" at 0 (a strength where 0 turns the effect off). For percentage and integer sliders
+     * only. Returns this option.
+     */
+    public AtmosOption<T> offAtZero() {
+        if (control != Control.PERCENT && control != Control.SLIDER) {
+            throw new IllegalStateException("offAtZero is for sliders only: " + path);
+        }
+        offAtZero = true;
+        return this;
+    }
+
+    /** 0.17.7: the text a slider of this option shows for a value (percent sliders in whole percent). */
+    String sliderText(int value) {
+        if (offAtZero && value == 0) {
+            return "Off";
+        }
+        return control == Control.PERCENT ? value + "%" : Integer.toString(value);
+    }
+
     /** True when the option is set in the TOML only and not shown in Video Settings (0.8.3). */
     public boolean isFileOnly() {
         return fileOnly || control == Control.COLOR || control == Control.LIST || control == Control.TEXT;

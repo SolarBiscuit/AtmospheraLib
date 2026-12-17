@@ -475,14 +475,14 @@ public final class OptionsPage {
                 AtmosOption<Integer> o = (AtmosOption<Integer>) option;
                 return OptionImpl.createBuilder(int.class, STORAGE).setName(name).setTooltip(tooltip)
                         .setEnabledPredicate(OptionsPage::unlocked)
-                        .setControl(opt -> new SliderControl(opt, o.min, o.max, o.step, ControlValueFormatter.number()))
+                        .setControl(opt -> new SliderControl(opt, o.min, o.max, o.step, formatter(o, ControlValueFormatter.number())))
                         .setImpact(impact).setBinding((data, v) -> o.set(v), data -> o.get()).build();
             }
             case PERCENT -> {
                 AtmosOption<Double> o = (AtmosOption<Double>) option;
                 return OptionImpl.createBuilder(int.class, STORAGE).setName(name).setTooltip(tooltip)
                         .setEnabledPredicate(OptionsPage::unlocked)
-                        .setControl(opt -> new SliderControl(opt, o.min, o.max, o.step, ControlValueFormatter.percentage()))
+                        .setControl(opt -> new SliderControl(opt, o.min, o.max, o.step, formatter(o, ControlValueFormatter.percentage())))
                         .setImpact(impact)
                         .setBinding((data, v) -> o.set(v / 100.0), data -> (int) Math.round(o.get() * 100.0)).build();
             }
@@ -496,6 +496,14 @@ public final class OptionsPage {
                         .setBinding((data, v) -> o.set(v), data -> o.get()).build();
             }
         }
+    }
+
+    /** 0.17.7: Embeddium's formatter, with "Off" at 0 for {@link AtmosOption#offAtZero()} sliders. */
+    private static ControlValueFormatter formatter(AtmosOption<?> option, ControlValueFormatter base) {
+        if (!option.offAtZero) {
+            return base;
+        }
+        return v -> v == 0 ? Component.literal("Off") : base.format(v);
     }
 
     /** The feature whose switch this option is (registered by FeatureSwitch), if any. */

@@ -470,7 +470,7 @@ public final class AtmosSettingsScreen extends Screen {
 
         @Override
         protected void updateMessage() {
-            setMessage(Component.literal(current() + (percent ? "%" : "")));
+            setMessage(Component.literal(option.sliderText(current())));
         }
 
         @Override
