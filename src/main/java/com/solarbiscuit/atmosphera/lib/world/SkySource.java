@@ -69,6 +69,24 @@ public final class SkySource {
         return r > 0f ? r : SKY_MOD_SUN;
     }
 
+    /**
+     * 0.17.8: the family's "golden sun" (Lumis's {@code sun.golden_sun}): true draws the sun of
+     * docs/Research/Lumis/OH-SHINY-SUN-STUDY.md (gold limb, gold glow and reflection), false the earlier white sun. One
+     * switch for every mod that draws a part of the sun, so the disc, its glow and its reflection agree. True while no
+     * mod sets it (Lumis not installed). Shaders read it as {@code atmos_SunDisc.y}.
+     */
+    private static volatile boolean goldenSun = true;
+
+    /** 0.17.8: whether the sun is drawn golden (see {@link #setGoldenSun}). Any thread. */
+    public static boolean goldenSun() {
+        return goldenSun;
+    }
+
+    /** 0.17.8: set by the mod that owns the option (Lumis), each frame or on change. Any thread. */
+    public static void setGoldenSun(boolean golden) {
+        goldenSun = golden;
+    }
+
     private static volatile Provider provider;
     private static volatile AtmosFeature owner;
     private static final float[] RGB = new float[3];

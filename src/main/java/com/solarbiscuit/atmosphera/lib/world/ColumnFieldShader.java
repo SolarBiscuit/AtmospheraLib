@@ -13,7 +13,7 @@ import java.util.List;
 
 /**
  * The column field in Xenon's terrain programs (lib 0.5.0): {@code atmos_columnTop}, {@code atmos_waterTop},
- * {@code atmos_rainTop} and {@code atmos_columnFlags}, compiled in while a feature that asked for them
+ * {@code atmos_rainTop} and (0.17.8) {@code atmos_rainTopUnderCanopy}, compiled in while a feature that asked for them
  * ({@link #requireInTerrain}) is enabled. The lib feature {@code atmospheralib:column_field} owns the sampler (a unit
  * from 16 up) and the declarations; it exists only when some mod asked for it.
  * <p>
@@ -119,6 +119,15 @@ public final class ColumnFieldShader {
             // Where rain stops (MOTION_BLOCKING top), or ATMOS_NO_COLUMN.
             float atmos_rainTop(vec3 atmosRel) {
                 return atmos_columnY(atmos_columnRaw(atmosRel).b);
+            }
+            // 0.17.8: where rain stops when tree canopies and huge mushrooms let it through (leaves and caps, with the
+            // logs and stems below them; a roof under leaves still counts), or ATMOS_NO_COLUMN. Equal to atmos_rainTop
+            // where no canopy is the rain top.
+            #define ATMOS_RAIN_CANOPY
+            float atmos_rainTopUnderCanopy(vec3 atmosRel) {
+                vec4 atmosRaw = atmos_columnRaw(atmosRel);
+                float atmosDepth = floor(atmosRaw.a * (1.0 / 256.0));
+                return atmosRaw.b > 0.5 ? atmos_columnY(max(atmosRaw.b - atmosDepth * 16.0, 1.0)) : ATMOS_NO_COLUMN;
             }
             #endif
             """;

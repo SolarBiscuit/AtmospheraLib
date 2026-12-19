@@ -65,6 +65,33 @@ dependencies {
     // Xenon 0.3.31 (Embeddium fork, Sodium packages). Compile only; never bundled.
     compileOnly files('libs/xenon-0.3.31+mc1.20.1.jar')
     compileOnly sourceSets.stubs.output
+
+    // T0 JUnit (docs/Testing/README.md): no game, no GL context. The tests run the whole family's registration code,
+    // as tools/common/voxy-glsl-check/AtmosDump.java does, so the other mods' classes and Xenon are on the test path.
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation files('libs/xenon-0.3.31+mc1.20.1.jar')
+    testImplementation sourceSets.stubs.output
+    // Class and resource folders, never the jars (reobfJar rewrites those to SRG names). Lazy: those projects are
+    // configured after this one.
+    testRuntimeOnly files({ ['Gale', 'Torrente', 'Lumis', 'Atmosphera', 'Stratos'].collect { project(":$it").sourceSets.main.output } })
+}
+
+// T0 on another JDK: gradlew :AtmospheraLib:test -PtestJdk=21 (or 25); mc-testkit's jdk-matrix runs all three at once.
+def testJdk = (project.findProperty('testJdk') ?: '17').toString().toInteger()
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(testJdk) }
+    inputs.property('testJdk', testJdk)
+    // The family root: the tests read every mod's sources (format strings) and tools/*/configs (test TOMLs).
+    systemProperty 'atmos.test.root', rootDir.absolutePath
+    // (A source edit that matters changes the classes on the test path; the test TOMLs are tracked here.)
+    inputs.files(fileTree("$rootDir/tools") { include '*/configs/*.toml' })
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
 }
 
 tasks.named('processResources', ProcessResources).configure {

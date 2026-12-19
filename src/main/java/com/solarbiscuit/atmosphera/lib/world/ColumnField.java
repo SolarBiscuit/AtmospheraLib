@@ -36,7 +36,9 @@ import java.util.Arrays;
  *       above the top caster, h its surface height in sixteenths.</li>
  *   <li><b>B, rain top:</b> {@code (y - minY) * 16} with y the MOTION_BLOCKING heightmap (where rain stops), 0 when
  *       the column is not known.</li>
- *   <li><b>A, flags:</b> bit 0 = the top caster is leaves.</li>
+ *   <li><b>A, flags:</b> bit 0 = the top caster is leaves; bits 8-15 (0.17.8) = the canopy depth, in blocks from the
+ *       rain top down to where rain stops under a tree canopy or huge mushroom ({@link CanopyBlocks}), 0 when the rain
+ *       top is not a canopy. Readers of bit 0 must mask it ({@code mod(a, 2.0)}).</li>
  * </ul>
  * The window is whole chunks, {@code [cameraChunk - T/2, cameraChunk + T/2)} with T = N / 16, stored toroidally (block
  * x at texel {@code x & (N - 1)}); N divides 4096, the wrap of {@code atmos_worldPos}. Each 16 x 16 tile remembers its
@@ -57,6 +59,10 @@ public final class ColumnField {
     private static final long SCAN_BUDGET_NS = 150_000L;
     private static final int MAX_TILE_UPLOADS = 128;
     public static final int FLAG_LEAVES = 1;
+    /** Bits 8-15 of the flags hold the canopy depth (0.17.8). */
+    public static final int CANOPY_SHIFT = 8;
+    /** Deepest canopy walked (the tallest vanilla trees are about 30 blocks); deeper columns keep their rain top. */
+    private static final int MAX_CANOPY = 64;
 
     private static int n;
     private static int tiles;
@@ -241,6 +247,15 @@ public final class ColumnField {
 
     public static int flags(int x, int z) {
         return inWindow(x, z) ? flags[index(x, z)] & 0xFFFF : 0;
+    }
+
+    /**
+     * Blocks from the rain top down to where rain stops under a tree canopy or huge mushroom at a world column (0.17.8),
+     * 0 when the rain top is not a canopy, outside the window or unknown. The rain top under the canopy is
+     * {@code rainRaw - 16 * canopyDepth}.
+     */
+    public static int canopyDepth(int x, int z) {
+        return flags(x, z) >>> CANOPY_SHIFT;
     }
 
     /** World y of a raw value (caster or water top: block y plus its height). */
@@ -428,6 +443,7 @@ public final class ColumnField {
             scanColumnInto(chunk, x, z, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15), index);
         }
         rain[index] = (short) rainOf(chunk, x, z);
+        setCanopy(chunk, x, z, index);
         if ((caster[index] & 0xFFFF) != oldCaster || (water[index] & 0xFFFF) != oldWater
                 || (rain[index] & 0xFFFF) != oldRain || (flags[index] & 0xFFFF) != oldFlags) {
             noteTop(caster[index] & 0xFFFF);
@@ -473,6 +489,7 @@ public final class ColumnField {
                 int index = index(x0 + lx, z0 + lz);
                 scanColumnInto(chunk, x0 + lx, z0 + lz, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz), index);
                 rain[index] = (short) rainOf(chunk, x0 + lx, z0 + lz);
+                setCanopy(chunk, x0 + lx, z0 + lz, index);
                 noteTop(caster[index] & 0xFFFF);
             }
         }
@@ -485,6 +502,27 @@ public final class ColumnField {
         int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x & 15, z & 15) + 1;
         return Math.max(1, Math.min(0xFFFF, (y - minY) * 16));
     }
+
+    /**
+     * 0.17.8: the canopy depth into the flags' high byte (the leaves bit kept). One block read per column; the walk
+     * down runs only where the rain top is leaves or a mushroom cap. Call after the rain top and flags are set.
+     */
+    private static void setCanopy(LevelChunk chunk, int x, int z, int index) {
+        int topY = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x & 15, z & 15);
+        canopyChunk = chunk;
+        canopyX = x;
+        canopyZ = z;
+        int depth = CanopyBlocks.canopyDepth(topY, minY, MAX_CANOPY, CANOPY_KIND);
+        canopyChunk = null;
+        flags[index] = (short) ((flags[index] & 0xFF) | (Math.min(depth, 0xFF) << CANOPY_SHIFT));
+    }
+
+    /** The column setCanopy walks, in fields so the walk allocates nothing. */
+    private static LevelChunk canopyChunk;
+    private static int canopyX;
+    private static int canopyZ;
+    private static final java.util.function.IntUnaryOperator CANOPY_KIND =
+            y -> CanopyBlocks.of(canopyChunk.getBlockState(POS.set(canopyX, y, canopyZ)));
 
     private static final SectionReader READER = new SectionReader();
     /** Column walks still compared with the getBlockState path this session (reset when the window is set up). */

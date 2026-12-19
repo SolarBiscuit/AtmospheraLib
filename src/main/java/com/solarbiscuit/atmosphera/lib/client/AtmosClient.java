@@ -126,8 +126,16 @@ public final class AtmosClient {
                 com.solarbiscuit.atmosphera.lib.world.ColumnField.onChunkUnload(chunk);
             }
         });
-        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn e) ->
-                com.solarbiscuit.atmosphera.lib.world.CasterTable.reset());
+        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn e) -> {
+            com.solarbiscuit.atmosphera.lib.world.CasterTable.reset();
+            com.solarbiscuit.atmosphera.lib.world.CanopyBlocks.reset();
+        });
+        // 0.17.8: the canopy kinds read the leaves and logs tags, which the server sends after the login.
+        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.TagsUpdatedEvent e) -> {
+            if (e.getUpdateCause() == net.minecraftforge.event.TagsUpdatedEvent.UpdateCause.CLIENT_PACKET_RECEIVED) {
+                com.solarbiscuit.atmosphera.lib.world.CanopyBlocks.reset();
+            }
+        });
         // 0.9.0: what a server sent (its weather, its mods' settings) ends with the session.
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> {
             com.solarbiscuit.atmosphera.lib.world.Weather.clearSynced();

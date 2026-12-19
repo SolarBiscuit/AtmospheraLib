@@ -77,8 +77,11 @@ public final class FrameUniforms {
         lib("atmos_SkyColor", "rgb: sky colour at the camera", FrameUniforms::writeSky);
         lib("atmos_SunColor", "rgb: sunlight colour at the camera from the sky mod (1 = noon sun), w: 1 when modelled (0.10.1)",
                 FrameUniforms::writeSunColor);
-        lib("atmos_SunDisc", "x: the drawn sun's angular radius in radians (0.15.0, for atmos_sunMirror)",
-                out -> out[0] = com.solarbiscuit.atmosphera.lib.world.SkySource.sunRadius());
+        lib("atmos_SunDisc", "x: the drawn sun's angular radius in radians (0.15.0, for atmos_sunMirror), y: 1 = golden sun (0.17.8)",
+                out -> {
+                    out[0] = com.solarbiscuit.atmosphera.lib.world.SkySource.sunRadius();
+                    out[1] = com.solarbiscuit.atmosphera.lib.world.SkySource.goldenSun() ? 1f : 0f;
+                });
         lib("atmos_Screen", "x: 1/width, y: 1/height, z: width, w: height", out -> {
             var target = Minecraft.getInstance().getMainRenderTarget();
             out[0] = 1f / Math.max(1, target.width);
