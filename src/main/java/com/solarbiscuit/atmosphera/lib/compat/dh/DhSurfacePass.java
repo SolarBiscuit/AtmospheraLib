@@ -125,7 +125,7 @@ public final class DhSurfacePass {
 
     /** From DH's before-apply-shader event (render thread). */
     static void run() {
-        if (failed || !wanted()) {
+        if (failed || AtmosClient.stopped() || !wanted()) { // 0.17.9 (COMPAT-002): nothing after shutdown
             return;
         }
         long frame = AtmosClient.frame();

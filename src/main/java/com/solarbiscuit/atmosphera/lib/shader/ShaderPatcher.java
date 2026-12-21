@@ -191,7 +191,10 @@ public final class ShaderPatcher {
         // Computed first, in uniform control flow (derivatives are undefined inside non-uniform branches).
         String mainStart = "\n" + BEGIN + """
                 #ifdef ATMOS_FACE_NORMAL
-                    vec3 atmos_FaceNormal = normalize(cross(dFdx(v_AtmosRelPos), dFdy(v_AtmosRelPos)));
+                    vec3 atmosFaceCross = cross(dFdx(v_AtmosRelPos), dFdy(v_AtmosRelPos));
+                    float atmosFaceLen2 = dot(atmosFaceCross, atmosFaceCross);
+                    // 0.17.9 (WMS-001): a degenerate quad (zero area on screen) gives up, not NaN
+                    vec3 atmos_FaceNormal = atmosFaceLen2 > 1e-30 ? atmosFaceCross * inversesqrt(atmosFaceLen2) : vec3(0.0, 1.0, 0.0);
                     if (dot(atmos_FaceNormal, v_AtmosRelPos) > 0.0) atmos_FaceNormal = -atmos_FaceNormal;
                 #endif
                 """ + END;

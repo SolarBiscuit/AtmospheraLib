@@ -41,9 +41,10 @@ public final class ServerSettings {
         modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Loading e) -> {
             if (e.getConfig().getSpec() == spec) {
                 watched.config = e.getConfig();
+                watched.file = null; // 0.17.9 (CORE-003): the next world's server config is another file
                 watched.modified = watched.lastModified();
                 watched.primed = false;
-                WATCHED.add(watched);
+                WATCHED.addIfAbsent(watched);
                 ensureTicking();
             }
         });
@@ -67,7 +68,7 @@ public final class ServerSettings {
         volatile long modified;
         /** 0.11.5: false until the first poll after loading, which only records the file's time. */
         volatile boolean primed;
-        java.io.File file;
+        volatile java.io.File file;
 
         Watched(String modId, net.minecraftforge.common.ForgeConfigSpec spec) {
             this.modId = modId;
@@ -120,7 +121,10 @@ public final class ServerSettings {
         }
     }
 
-    private static final java.util.List<Watched> WATCHED = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.concurrent.CopyOnWriteArrayList<Watched> WATCHED =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    /** 0.17.9 (CORE-002): at most this many mods' settings kept from one server. */
+    static final int MAX_MODS = 64;
     private static boolean ticking;
     private static int pollTicks;
 
@@ -162,6 +166,9 @@ public final class ServerSettings {
     }
 
     static void accept(String modId, Map<String, Float> values) {
+        if (RECEIVED.size() >= MAX_MODS && !RECEIVED.containsKey(modId)) {
+            return;
+        }
         RECEIVED.put(modId, Map.copyOf(values));
     }
 

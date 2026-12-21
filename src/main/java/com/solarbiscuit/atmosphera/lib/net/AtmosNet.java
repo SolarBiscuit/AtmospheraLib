@@ -17,6 +17,8 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
+import io.netty.handler.codec.DecoderException;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +34,10 @@ import java.util.function.Supplier;
  */
 public final class AtmosNet {
     private static final String VERSION = "1";
+    /** 0.17.9 (deep-dive A7): wire limits. A message past them is refused whole, as a malformed packet. */
+    static final int MAX_SETTINGS = 256;
+    static final int MAX_KEY = 64;
+    static final int MAX_DIMENSION_ID = 256;
     private static final SimpleChannel CHANNEL = channel(AtmospheraLib.MOD_ID, "main", VERSION);
 
     private AtmosNet() {
@@ -130,20 +136,16 @@ public final class AtmosNet {
             AtmospheraLib.LOGGER.warn("Server settings of {}: mod id longer than 64 characters, not sent", modId);
             return;
         }
-        Map<String, Float> safe = values;
-        for (String key : values.keySet()) {
-            if (key.length() > 64) {
-                safe = new HashMap<>(values);
-                safe.keySet().removeIf(k -> k.length() > 64);
-                AtmospheraLib.LOGGER.warn("Server settings of {}: keys longer than 64 characters left out", modId);
-                break;
-            }
+        Map<String, Float> safe = SettingsMessage.sendable(values);
+        if (safe.size() != values.size()) {
+            AtmospheraLib.LOGGER.warn("Server settings of {}: values with long keys, non-finite numbers or past {} left out",
+                    modId, MAX_SETTINGS);
         }
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new SettingsMessage(modId, safe));
     }
 
     /** A level's weather state, or (0.10.3, {@code withdrawn}) word that the server no longer states one. */
-    private record WeatherMessage(ResourceKey<Level> dimension, Weather.State state, boolean withdrawn) {
+    record WeatherMessage(ResourceKey<Level> dimension, Weather.State state, boolean withdrawn) {
         static void encode(WeatherMessage m, FriendlyByteBuf buf) {
             buf.writeResourceLocation(m.dimension.location());
             Weather.State s = m.state;
@@ -163,7 +165,21 @@ public final class AtmosNet {
         }
 
         static WeatherMessage decode(FriendlyByteBuf buf) {
-            ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, buf.readResourceLocation());
+            Parts parts = decodeParts(buf);
+            return new WeatherMessage(ResourceKey.create(Registries.DIMENSION, parts.dimension()), parts.state(),
+                    parts.withdrawn());
+        }
+
+        /** The message's fields before the dimension becomes a registry key (which needs a bootstrapped game). */
+        record Parts(ResourceLocation dimension, Weather.State state, boolean withdrawn) {
+        }
+
+        static Parts decodeParts(FriendlyByteBuf buf) {
+            // 0.17.9 (CORE-002): the dimension id is read with a 256-character limit, not 32767.
+            ResourceLocation dimension = ResourceLocation.tryParse(buf.readUtf(MAX_DIMENSION_ID));
+            if (dimension == null) {
+                throw new DecoderException("Atmosphera weather: bad dimension id");
+            }
             Weather.Type type = Weather.Type.byOrdinal(buf.readByte());
             float intensity = unit(buf.readFloat(), 0f);
             float windFactor = finite(buf.readFloat(), 1f, 0f, 4f);
@@ -172,12 +188,18 @@ public final class AtmosNet {
             long changeAt = buf.readLong();
             long seed = buf.readLong();
             float contrast = unit(buf.readFloat(), 0f);
-            long stormAt = buf.readableBytes() >= 8 ? buf.readLong() : -1L;
+            // 0.17.9 (CORE-007): the tail is nothing (0.10.1), stormAt (0.10.2), or stormAt and the flag (0.10.3), and
+            // more only from a newer server. 1 to 7 bytes is a broken packet: before, it read as "withdrawn".
+            int tail = buf.readableBytes();
+            if (tail > 0 && tail < 8) {
+                throw new DecoderException("Atmosphera weather: " + tail + " trailing bytes");
+            }
+            long stormAt = tail >= 8 ? buf.readLong() : -1L;
             // 0.11.1: a NaN or infinite value from a buggy server would reach the uniforms; replaced and clamped.
             Weather.State state = new Weather.State(type, intensity, windFactor, next, nextIntensity, changeAt, seed,
                     contrast, stormAt);
             boolean withdrawn = buf.readableBytes() >= 1 && buf.readBoolean();
-            return new WeatherMessage(dimension, state, withdrawn);
+            return new Parts(dimension, state, withdrawn);
         }
 
         static void handle(WeatherMessage m, Supplier<NetworkEvent.Context> ctx) {
@@ -189,33 +211,64 @@ public final class AtmosNet {
                 }
             });
         }
-    }
 
-    private static float unit(float v, float fallback) {
-        return finite(v, fallback, 0f, 1f);
-    }
+        // In the record (0.17.9), so decoding never loads AtmosNet itself (its channel needs a running game).
+        private static float unit(float v, float fallback) {
+            return finite(v, fallback, 0f, 1f);
+        }
 
-    private static float finite(float v, float fallback, float min, float max) {
-        return Float.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+        private static float finite(float v, float fallback, float min, float max) {
+            return Float.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+        }
     }
 
     /** One server mod's settings: names to numbers (a switch is 0 or 1). */
-    private record SettingsMessage(String modId, Map<String, Float> values) {
+    record SettingsMessage(String modId, Map<String, Float> values) {
         static void encode(SettingsMessage m, FriendlyByteBuf buf) {
-            buf.writeUtf(m.modId, 64);
+            buf.writeUtf(m.modId, MAX_KEY);
             buf.writeVarInt(m.values.size());
             for (Map.Entry<String, Float> e : m.values.entrySet()) {
-                buf.writeUtf(e.getKey(), 64);
+                buf.writeUtf(e.getKey(), MAX_KEY);
                 buf.writeFloat(e.getValue());
             }
         }
 
+        /**
+         * 0.17.9: the values a settings message can carry: keys of at most 64 characters, finite numbers (a client
+         * refuses a NaN or an infinity), and at most 256 of them.
+         */
+        static Map<String, Float> sendable(Map<String, Float> values) {
+            Map<String, Float> safe = new HashMap<>();
+            for (Map.Entry<String, Float> e : values.entrySet()) {
+                String key = e.getKey();
+                Float value = e.getValue();
+                if (key != null && key.length() <= MAX_KEY && value != null && Float.isFinite(value)
+                        && safe.size() < MAX_SETTINGS) {
+                    safe.put(key, value);
+                }
+            }
+            return safe;
+        }
+
+        /**
+         * 0.17.9 (CORE-001/018): the count must be 0..256 and fit the bytes left (an entry takes at least 5), and every
+         * value must be finite; otherwise the message is refused. Before, a negative count read as empty, a count past
+         * 256 left bytes behind, and a NaN reached the mods.
+         */
         static SettingsMessage decode(FriendlyByteBuf buf) {
-            String modId = buf.readUtf(64);
-            int n = Math.min(buf.readVarInt(), 256);
-            Map<String, Float> values = new HashMap<>();
+            String modId = buf.readUtf(MAX_KEY);
+            int n = buf.readVarInt();
+            if (n < 0 || n > MAX_SETTINGS || n > buf.readableBytes() / 5) {
+                throw new DecoderException("Atmosphera settings of " + modId + ": bad count " + n);
+            }
+            Map<String, Float> values = new HashMap<>(Math.max(4, n * 2));
             for (int i = 0; i < n; i++) {
-                values.put(buf.readUtf(64), buf.readFloat());
+                String key = buf.readUtf(MAX_KEY);
+                float value = buf.readFloat();
+                if (!Float.isFinite(value)) {
+                    throw new DecoderException("Atmosphera settings of " + modId + ": " + key + " is not finite");
+                }
+                values.put(key, value);
             }
             return new SettingsMessage(modId, values);
         }

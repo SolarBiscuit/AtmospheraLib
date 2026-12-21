@@ -256,6 +256,9 @@ public final class FrameUniforms {
 
     /** Writes and binds the block once per frame; later calls in the same frame only rebind. */
     public static void update(long frame) {
+        if (com.solarbiscuit.atmosphera.lib.client.AtmosClient.stopped()) {
+            return; // 0.17.9 (COMPAT-001/002, MIXOPT-008): no new UBO after shutdown freed it
+        }
         if (frame == lastFrame && buffer != 0) {
             GlCalls.bindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
             return;
@@ -430,7 +433,19 @@ public final class FrameUniforms {
         out[0] = com.solarbiscuit.atmosphera.lib.world.SunSource.dirX();
         out[1] = com.solarbiscuit.atmosphera.lib.world.SunSource.dirY();
         out[2] = com.solarbiscuit.atmosphera.lib.world.SunSource.dirZ();
-        out[3] = 1f - level.getSkyDarken(partial) / 15f;
+        out[3] = sunBrightness(level.getSkyDarken(partial));
+    }
+
+    /**
+     * 0.17.9 (deep-dive GPU-000): {@code atmos_SunDir.w}, the sky brightness 0..1. The one-argument
+     * {@code ClientLevel.getSkyDarken(float)} already returns brightness, 0.2 at midnight to 1 at noon (rain and thunder
+     * lower it); until 0.17.9 this slot held {@code 1 - that / 15}, 0.93..0.99 and brighter at night.
+     */
+    public static float sunBrightness(float skyBrightness) {
+        if (!(skyBrightness == skyBrightness)) {
+            return 1f;
+        }
+        return Math.max(0f, Math.min(1f, skyBrightness));
     }
 
     /** 0.10.1: the sky mod's sunlight colour at the camera (white with w = 0 when no sky mod models it). */

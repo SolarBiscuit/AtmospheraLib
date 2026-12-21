@@ -275,6 +275,14 @@ public final class DhTerrainProgram implements IDhApiShaderProgram {
      */
     @Override
     public void bind() {
+        if (AtmosClient.stopped()) {
+            // 0.17.9 (COMPAT-002): the family's programs are freed; DH draws its own until the game closes
+            IDhApiShaderProgram fallback = dhDefault();
+            if (fallback != null && fallback != this) {
+                fallback.bind();
+            }
+            return;
+        }
         long frame = AtmosClient.frame();
         if (frame != decidedFrame) {
             decidedFrame = frame;

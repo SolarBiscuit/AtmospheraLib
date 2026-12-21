@@ -74,6 +74,8 @@ public final class Weather {
 
     private static final Map<ResourceKey<Level>, State> SERVER = new ConcurrentHashMap<>();
     private static final Map<ResourceKey<Level>, State> SYNCED = new ConcurrentHashMap<>();
+    /** 0.17.9: at most this many dimensions' weather kept from one server. */
+    static final int MAX_SYNCED = 64;
     private static volatile Provider provider;
     private static int providerPriority = Integer.MIN_VALUE;
     private static volatile String publisher = "";
@@ -126,6 +128,9 @@ public final class Weather {
 
     /** Client: a state arrived from the server. Main thread. */
     public static void acceptSynced(ResourceKey<Level> dimension, State state) {
+        if (SYNCED.size() >= MAX_SYNCED && !SYNCED.containsKey(dimension)) {
+            return; // 0.17.9 (CORE-002): a server cannot grow this map without end
+        }
         SYNCED.put(dimension, state);
     }
 

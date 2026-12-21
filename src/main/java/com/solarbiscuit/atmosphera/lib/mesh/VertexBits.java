@@ -24,7 +24,7 @@ public final class VertexBits {
     private static boolean frozen;
     /** 0.17.3 (LB-10): material fields kept in light bits, in allocation order; an array once frozen. */
     private static final List<BitField> SPILLED = new ArrayList<>();
-    private static BitField[] spilled = new BitField[0];
+    private static volatile BitField[] spilled = new BitField[0]; // 0.17.9 (WMS-002): read by mesh workers
     private static int spillUsed;
     /** The real material bits of a material word (the rest are spilled fields). */
     public static final int MATERIAL_MASK = (1 << MATERIAL_BITS) - 1;

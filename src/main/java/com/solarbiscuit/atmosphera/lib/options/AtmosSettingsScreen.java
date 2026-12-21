@@ -50,6 +50,7 @@ public final class AtmosSettingsScreen extends Screen {
 
     @Override
     protected void init() {
+        applied = false; // 0.17.9 (MIXOPT-003): back from a sub-screen, edits made now must be saved too
         List<AtmosConfig> configs = AtmosConfig.ordered();
         if (configs.isEmpty()) {
             addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())

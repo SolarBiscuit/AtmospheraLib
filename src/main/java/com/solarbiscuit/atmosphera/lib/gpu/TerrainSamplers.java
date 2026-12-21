@@ -187,9 +187,11 @@ public final class TerrainSamplers {
         }
         requested.sort(Comparator.comparingInt((Sampler s) -> -s.priority));
         int next = FIRST_REQUESTED;
+        // 0.17.9: 32 and up belong to the post passes (PostUnits)
+        int limit = Math.min(maxCombined, PostUnits.FIRST);
         for (Sampler s : requested) {
             boolean stageRoom = s.stage == Stage.FRAGMENT ? fragment < maxFragment : vertex < maxVertex;
-            if (next >= maxCombined || !stageRoom) {
+            if (next >= limit || !stageRoom) {
                 s.problem = "no free texture unit (" + s.name + ": driver allows " + maxCombined + " units, "
                         + maxFragment + " fragment / " + maxVertex + " vertex samplers per program)";
                 AtmospheraLib.LOGGER.warn("Terrain sampler {} of {}: {}", s.name, s.feature.id(), s.problem);

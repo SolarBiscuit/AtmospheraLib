@@ -30,10 +30,10 @@ public final class LodDraw {
 
     /** From the hosts: the AtmosFrame block current and bound, then every action. Render thread. */
     public static void before() {
-        FrameUniforms.update(AtmosClient.frame());
         if (AtmosClient.stopped()) {
-            return; // 0.15.0: the textures the actions bind are freed
+            return; // 0.15.0: the textures the actions bind are freed; 0.17.9 (COMPAT-001): and the UBO
         }
+        FrameUniforms.update(AtmosClient.frame());
         Runnable[] list = actions;
         for (int i = 0; i < list.length; i++) {
             list[i].run();

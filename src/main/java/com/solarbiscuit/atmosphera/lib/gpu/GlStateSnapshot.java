@@ -49,6 +49,8 @@ public final class GlStateSnapshot {
     private static int pooled;
     private boolean inUse;
     private static int open;
+    /** 0.17.9: true while a nested snapshot reads its values, which then all come from the driver. */
+    private static boolean direct;
     /** 0.11.1: the snapshots not yet restored, oldest first (PostPasses restores what a throwing pass left open). */
     private static GlStateSnapshot[] stack = new GlStateSnapshot[8];
     private static final int[] VIEWPORT_CHECK = new int[4];
@@ -60,12 +62,9 @@ public final class GlStateSnapshot {
     /** Saves, then sets a neutral state: no depth test or writes, no cull/scissor/stencil/blend, full colour mask. */
     public static GlStateSnapshot save() {
         GlStateSnapshot s = pooled > 0 ? pool[--pooled] : new GlStateSnapshot();
-        s.inUse = true;
-        if (open == stack.length) {
-            stack = java.util.Arrays.copyOf(stack, open * 2);
-        }
-        stack[open] = s;
-        open++;
+        // 0.17.9 (deep-dive GPU-001/018): inside another snapshot the outer save already changed blend, depth, cull and
+        // the rest with raw GL calls, so vanilla's cache no longer matches the driver: a nested snapshot reads the driver.
+        boolean nested = open > 0;
         // Not cached by vanilla: always from the driver.
         s.drawFramebuffer = AtmosGl.getInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
         s.readFramebuffer = AtmosGl.getInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
@@ -74,13 +73,23 @@ public final class GlStateSnapshot {
         AtmosGl.getIntegerv(GL11C.GL_SCISSOR_BOX, s.scissorBox);
         s.stencil = AtmosGl.isEnabled(GL11C.GL_STENCIL_TEST);
         // Cached by GlStateManager: from its cache once the check trusts the value (0.3.23, see GlStateCache).
-        boolean verify = GlStateCache.beginSnapshot();
+        boolean verify = !nested && GlStateCache.beginSnapshot();
+        direct = nested;
         try {
             s.readCached(verify);
         } catch (RuntimeException e) {
             GlStateCache.disable(e);
             s.readCached(false);
+        } finally {
+            direct = false;
         }
+        // 0.17.9: on the stack only once fully read, so a throw above leaves no half-read snapshot to restore.
+        s.inUse = true;
+        if (open == stack.length) {
+            stack = java.util.Arrays.copyOf(stack, open * 2);
+        }
+        stack[open] = s;
+        open++;
         GL11C.glDisable(GL11C.GL_BLEND);
         GL11C.glDisable(GL11C.GL_DEPTH_TEST);
         GL11C.glDepthMask(false);
@@ -93,6 +102,9 @@ public final class GlStateSnapshot {
     }
 
     public void restore() {
+        if (!inUse) {
+            return; // 0.17.9: restored already (or pooled): its values may be another pass's by now
+        }
         PerfCounters.state(16);
         GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, drawFramebuffer);
         GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer);
@@ -109,7 +121,7 @@ public final class GlStateSnapshot {
         GL11C.glScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
         set(GL11C.GL_STENCIL_TEST, stencil);
         GL11C.glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
-        if (inUse) {
+        {
             inUse = false;
             // Normally the newest; a snapshot restored out of order is taken out of the middle.
             for (int i = open - 1; i >= 0; i--) {
@@ -157,13 +169,13 @@ public final class GlStateSnapshot {
     }
 
     private void readCachedOrThrow(boolean verify) throws IllegalAccessException {
-        if (GlStateCache.trusted(GlStateCache.ACTIVE_TEXTURE) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.ACTIVE_TEXTURE) && !verify) {
             activeTexture = GlStateCache.activeTexture();
         } else {
             activeTexture = AtmosGl.getInteger(GL13C.GL_ACTIVE_TEXTURE);
             if (verify) GlStateCache.compare(GlStateCache.ACTIVE_TEXTURE, activeTexture == GlStateCache.activeTexture());
         }
-        if (GlStateCache.trusted(GlStateCache.VIEWPORT) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.VIEWPORT) && !verify) {
             GlStateCache.viewport(viewport);
         } else {
             AtmosGl.getIntegerv(GL11C.GL_VIEWPORT, viewport);
@@ -172,13 +184,13 @@ public final class GlStateSnapshot {
                 GlStateCache.compare(GlStateCache.VIEWPORT, java.util.Arrays.equals(viewport, VIEWPORT_CHECK));
             }
         }
-        if (GlStateCache.trusted(GlStateCache.BLEND) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.BLEND) && !verify) {
             blend = GlStateCache.blend();
         } else {
             blend = AtmosGl.isEnabled(GL11C.GL_BLEND);
             if (verify) GlStateCache.compare(GlStateCache.BLEND, blend == GlStateCache.blend());
         }
-        if (GlStateCache.trusted(GlStateCache.BLEND_RGB) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.BLEND_RGB) && !verify) {
             blendSrcRgb = GlStateCache.blendSrcRgb();
             blendDstRgb = GlStateCache.blendDstRgb();
         } else {
@@ -187,7 +199,7 @@ public final class GlStateSnapshot {
             if (verify) GlStateCache.compare(GlStateCache.BLEND_RGB,
                     blendSrcRgb == GlStateCache.blendSrcRgb() && blendDstRgb == GlStateCache.blendDstRgb());
         }
-        if (GlStateCache.trusted(GlStateCache.BLEND_ALPHA) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.BLEND_ALPHA) && !verify) {
             blendSrcAlpha = GlStateCache.blendSrcAlpha();
             blendDstAlpha = GlStateCache.blendDstAlpha();
         } else {
@@ -196,31 +208,31 @@ public final class GlStateSnapshot {
             if (verify) GlStateCache.compare(GlStateCache.BLEND_ALPHA,
                     blendSrcAlpha == GlStateCache.blendSrcAlpha() && blendDstAlpha == GlStateCache.blendDstAlpha());
         }
-        if (GlStateCache.trusted(GlStateCache.DEPTH_TEST) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.DEPTH_TEST) && !verify) {
             depthTest = GlStateCache.depthTest();
         } else {
             depthTest = AtmosGl.isEnabled(GL11C.GL_DEPTH_TEST);
             if (verify) GlStateCache.compare(GlStateCache.DEPTH_TEST, depthTest == GlStateCache.depthTest());
         }
-        if (GlStateCache.trusted(GlStateCache.DEPTH_MASK) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.DEPTH_MASK) && !verify) {
             depthMask = GlStateCache.depthMask();
         } else {
             depthMask = AtmosGl.getBoolean(GL11C.GL_DEPTH_WRITEMASK);
             if (verify) GlStateCache.compare(GlStateCache.DEPTH_MASK, depthMask == GlStateCache.depthMask());
         }
-        if (GlStateCache.trusted(GlStateCache.CULL) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.CULL) && !verify) {
             cull = GlStateCache.cull();
         } else {
             cull = AtmosGl.isEnabled(GL11C.GL_CULL_FACE);
             if (verify) GlStateCache.compare(GlStateCache.CULL, cull == GlStateCache.cull());
         }
-        if (GlStateCache.trusted(GlStateCache.SCISSOR) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.SCISSOR) && !verify) {
             scissor = GlStateCache.scissor();
         } else {
             scissor = AtmosGl.isEnabled(GL11C.GL_SCISSOR_TEST);
             if (verify) GlStateCache.compare(GlStateCache.SCISSOR, scissor == GlStateCache.scissor());
         }
-        if (GlStateCache.trusted(GlStateCache.COLOR_MASK) && !verify) {
+        if (!direct && GlStateCache.trusted(GlStateCache.COLOR_MASK) && !verify) {
             GlStateCache.colorMask(colorMask);
         } else {
             AtmosGl.countQuery();

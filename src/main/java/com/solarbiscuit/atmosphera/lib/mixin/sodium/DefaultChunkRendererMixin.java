@@ -57,6 +57,9 @@ public abstract class DefaultChunkRendererMixin {
             // GPU time of Xenon's translucent terrain (water, glass) for A/Bs of translucent snippets (0.5.0).
             com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.begin("terrain_translucent");
         }
+        if (AtmosClient.stopped()) {
+            return; // 0.17.9 (MIXOPT-008): no UBO or timer after shutdown
+        }
         FrameUniforms.update(AtmosClient.frame());
         if (!pass.isReverseOrder()) {
             // 0.11.8: GPU time of the opaque passes (terrain snippets such as Lumis's occupancy walk shade here). One
@@ -68,7 +71,7 @@ public abstract class DefaultChunkRendererMixin {
     @Inject(method = "render", at = @At("RETURN"))
     private void atmos$afterPass(ChunkRenderMatrices matrices, CommandList commandList, ChunkRenderListIterable renderLists,
                                  TerrainRenderPass pass, CameraTransform camera, CallbackInfo ci) {
-        if (!ShaderPatcher.isPatching()) {
+        if (!ShaderPatcher.isPatching() || AtmosClient.stopped()) {
             return;
         }
         com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.end(pass.isReverseOrder() ? "terrain_translucent" : atmos$opaqueSection(pass));

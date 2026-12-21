@@ -495,7 +495,11 @@ public final class AtmosConfig {
             if (event.getConfig().getSpec() == spec) {
                 lastModified = lastModified();
                 AtmosOption.invalidateAll();
-                Minecraft.getInstance().execute(AtmosState::refreshNow);
+                // 0.17.9 (MIXOPT-002): a locked profile's values go back first, as after a poll
+                Minecraft.getInstance().execute(() -> {
+                    holdLock();
+                    AtmosState.refreshNow();
+                });
             }
         });
         synchronized (CONFIGS) {
