@@ -45,27 +45,24 @@ public final class FluidSections {
         long bit = 1L << (index & 63);
         int word = (index >> 6) & 3;
         synchronized (REGIONS) {
-            long[] bits = REGIONS.get(regionKey);
-            if (water) {
-                if (bits == null) {
-                    bits = new long[4];
-                    REGIONS.put(regionKey, bits);
-                }
-                if ((bits[word] & bit) == 0) {
-                    bits[word] |= bit;
-                    marked++;
-                }
-            } else if (bits != null && (bits[word] & bit) != 0) {
-                bits[word] &= ~bit;
-                marked--;
-                if ((bits[0] | bits[1] | bits[2] | bits[3]) == 0) {
-                    REGIONS.remove(regionKey);
-                }
+            // 0.18.0 (MIXOPT-012): an array handed out is never written again; a change (rare: a section's first water, or
+            // its last) puts a new one in its place
+            long[] old = REGIONS.get(regionKey);
+            if (water == (old != null && (old[word] & bit) != 0)) {
+                return;
+            }
+            long[] bits = old == null ? new long[4] : old.clone();
+            bits[word] ^= bit;
+            marked += water ? 1 : -1;
+            if ((bits[0] | bits[1] | bits[2] | bits[3]) == 0) {
+                REGIONS.remove(regionKey);
+            } else {
+                REGIONS.put(regionKey, bits);
             }
         }
     }
 
-    /** The marked sections of a region (render thread; the array is live: read it at once), or null. */
+    /** The marked sections of a region (do not write to it), or null. */
     public static long[] region(long regionKey) {
         synchronized (REGIONS) {
             return REGIONS.get(regionKey);
@@ -82,6 +79,7 @@ public final class FluidSections {
             REGIONS.clear();
             marked = 0;
         }
+        seenFrame = -1;
     }
 
     /** The translucent pass of {@code frame} found a marked section in its draw list (or nothing is tracked). */

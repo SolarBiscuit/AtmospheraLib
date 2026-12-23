@@ -23,9 +23,35 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class Weather {
     /** How heavy a spell is. Whether it falls as rain or snow is the biome's business, as in vanilla. */
     public enum Type {
-        CLEAR, DRIZZLE, LIGHT_RAIN, RAIN, HEAVY_RAIN, STORM;
+        CLEAR(0), DRIZZLE(1), LIGHT_RAIN(2), RAIN(3), HEAVY_RAIN(4), STORM(5);
 
         private static final Type[] ALL = values();
+        private static volatile boolean loggedUnknown;
+        private final int id;
+
+        Type(int id) {
+            this.id = id;
+        }
+
+        /** 0.19.0: the number in the weather message. Never change one: clients and servers of other versions read it. */
+        public int id() {
+            return id;
+        }
+
+        /** The kind of a message; ordinary rain (logged once) for a number this version does not know, from a newer server. */
+        public static Type byId(int id) {
+            for (Type type : ALL) {
+                if (type.id == id) {
+                    return type;
+                }
+            }
+            if (!loggedUnknown) {
+                loggedUnknown = true;
+                com.solarbiscuit.atmosphera.lib.AtmospheraLib.LOGGER.warn(
+                        "The server states a weather kind this version does not know ({}); shown as rain", id);
+            }
+            return RAIN;
+        }
 
         public static Type byOrdinal(int i) {
             return ALL[Mth.clamp(i, 0, ALL.length - 1)];
@@ -40,6 +66,16 @@ public final class Weather {
      */
     public record State(Type type, float intensity, float windFactor, Type next, float nextIntensity, long changeAt,
                         long seed, float contrast, long stormAt) {
+        /** 0.18.0 (WMS-010): no missing kind and no NaN or infinity, whoever states it (they would reach the uniforms). */
+        public State {
+            type = type == null ? Type.CLEAR : type;
+            next = next == null ? Type.CLEAR : next;
+            intensity = Float.isFinite(intensity) ? intensity : 0f;
+            windFactor = Float.isFinite(windFactor) ? windFactor : 1f;
+            nextIntensity = Float.isFinite(nextIntensity) ? nextIntensity : 0f;
+            contrast = Float.isFinite(contrast) ? contrast : 0f;
+        }
+
         /** Without a storm time (before 0.10.2). */
         public State(Type type, float intensity, float windFactor, Type next, float nextIntensity, long changeAt,
                      long seed, float contrast) {
@@ -62,6 +98,11 @@ public final class Weather {
         public long ticksToStorm = -1;
         /** True when a weather mod's state stands behind this (not the vanilla default). */
         public boolean modelled;
+
+        /** 0.17.10: the kind for a renderer that knows it rains: the weather mod's, or ordinary rain when none has a say. */
+        public Type rainType() {
+            return modelled ? type : Type.RAIN;
+        }
     }
 
     /** A client-side source for mods that decide weather without a server part. Higher priority wins. */
@@ -78,12 +119,16 @@ public final class Weather {
     static final int MAX_SYNCED = 64;
     private static volatile Provider provider;
     private static int providerPriority = Integer.MIN_VALUE;
-    private static volatile String publisher = "";
+    /** Which mod states a server level's weather, for the status line. */
+    private static final Map<ResourceKey<Level>, String> PUBLISHER = new ConcurrentHashMap<>();
+    /** 0.17.10: client reads skip the server's states ({@link #pauseSynced}). */
+    private static volatile boolean syncedPaused;
 
     private Weather() {
     }
 
     public static synchronized void register(Provider candidate, int priority) {
+        java.util.Objects.requireNonNull(candidate, "weather provider");
         if (priority > providerPriority) {
             provider = candidate;
             providerPriority = priority;
@@ -96,7 +141,7 @@ public final class Weather {
      */
     public static void publish(net.minecraft.server.level.ServerLevel level, String source, State state) {
         State before = SERVER.put(level.dimension(), state);
-        publisher = source;
+        PUBLISHER.put(level.dimension(), source == null ? "?" : source);
         if (!state.equals(before)) {
             com.solarbiscuit.atmosphera.lib.net.AtmosNet.sendWeather(level, state);
         }
@@ -108,6 +153,7 @@ public final class Weather {
      */
     public static void withdraw(net.minecraft.server.level.ServerLevel level) {
         State before = SERVER.remove(level.dimension());
+        PUBLISHER.remove(level.dimension());
         if (before != null) {
             com.solarbiscuit.atmosphera.lib.net.AtmosNet.sendWithdraw(level, before);
         }
@@ -119,6 +165,7 @@ public final class Weather {
      */
     public static void withdraw(ResourceKey<Level> dimension) {
         SERVER.remove(dimension);
+        PUBLISHER.remove(dimension);
     }
 
     /** The state a weather mod published for a server level, or null. */
@@ -144,8 +191,20 @@ public final class Weather {
         SYNCED.clear();
     }
 
+    /**
+     * Client: while paused, reads leave the server's states out and answer from this client's own sources, as without a
+     * weather mod on the server (0.17.10, SR-4). For a weather mod that is switched off on this client: every reader then
+     * falls back together. States that arrive meanwhile are kept, so switching back on needs no new packet. Any thread.
+     */
+    public static void pauseSynced(boolean paused) {
+        syncedPaused = paused;
+    }
+
     private static State stateFor(Level level) {
-        return (level.isClientSide() ? SYNCED : SERVER).get(level.dimension());
+        if (level.isClientSide()) {
+            return syncedPaused ? null : SYNCED.get(level.dimension());
+        }
+        return SERVER.get(level.dimension());
     }
 
     /** The weather of a level now. Any thread. */
@@ -192,7 +251,7 @@ public final class Weather {
     }
 
     /**
-     * The intensity at a place: the level's intensity, shaped into cells about a kilometre across that drift slowly
+     * The intensity at a place: the level's intensity, shaped into cells about a kilometer across that drift slowly
      * (heavier here, lighter there), when the state gives a contrast. A pure function of the state, the place and
      * the world clock, so the server and every client agree without sending anything. Any thread.
      */
@@ -244,7 +303,7 @@ public final class Weather {
     public static String describe(Level level, float partialTick) {
         Sample s = new Sample();
         current(level, partialTick, s);
-        String source = stateFor(level) != null ? (level.isClientSide() ? "server" : publisher)
+        String source = stateFor(level) != null ? (level.isClientSide() ? "server" : PUBLISHER.getOrDefault(level.dimension(), "?"))
                 : s.modelled && provider != null ? provider.name() : "vanilla levels";
         String forecast = s.ticksToChange < 0 ? "no forecast"
                 : String.format(java.util.Locale.ROOT, "%s in %d s", s.next, s.ticksToChange / 20);

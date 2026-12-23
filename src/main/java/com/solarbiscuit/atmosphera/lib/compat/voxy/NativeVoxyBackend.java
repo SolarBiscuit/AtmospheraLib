@@ -64,14 +64,20 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
         if (version < 1) {
             return null;
         }
-        VoxyBridge.apiVersion = version;
         NativeVoxyBackend backend = new NativeVoxyBackend(api);
         Object proxy = Proxy.newProxyInstance(extension.getClassLoader(), new Class<?>[]{extension}, backend::invoke);
         // 0.13.10: read the AtmosFrame binding now, on the render thread, so glslCommon never needs GL later
         if (com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread()) {
             com.solarbiscuit.atmosphera.lib.gpu.FrameUniforms.binding();
         }
-        api.getMethod("register", extension).invoke(null, proxy);
+        // Known before NeoVoxy asks the extension anything; 0.18.0 (COMPAT-014): forgotten again if it does not take it
+        VoxyBridge.apiVersion = version;
+        try {
+            api.getMethod("register", extension).invoke(null, proxy);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            VoxyBridge.apiVersion = 0;
+            throw e;
+        }
         return backend;
     }
 

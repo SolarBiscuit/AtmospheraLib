@@ -135,18 +135,25 @@ public final class GlStateCache {
                         && f.getType().getComponentType().getSimpleName().contains("TextureState")) {
                     f.setAccessible(true);
                     Object[] states = (Object[]) f.get(null);
+                    Field binding = null;
+                    int found = 0;
                     for (Field b : f.getType().getComponentType().getDeclaredFields()) {
                         if (b.getType() == int.class && !java.lang.reflect.Modifier.isStatic(b.getModifiers())) {
-                            b.setAccessible(true);
-                            textureBinding = MethodHandles.lookup().unreflectGetter(b)
-                                    .asType(MethodType.methodType(int.class, Object.class));
-                            textureStates = states;
-                            break;
+                            binding = b;
+                            found++;
                         }
                     }
+                    // 0.18.0 (GPU-035): vanilla's class has one int; with another mod's beside it, nothing says which is which
+                    if (found == 1) {
+                        binding.setAccessible(true);
+                        textureBinding = MethodHandles.lookup().unreflectGetter(binding)
+                                .asType(MethodType.methodType(int.class, Object.class));
+                        textureStates = states;
+                    }
+                    break;
                 }
             }
-        } catch (ReflectiveOperationException | RuntimeException e) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             textureStates = null;
         }
     }
@@ -261,6 +268,18 @@ public final class GlStateCache {
 
     static boolean scissor() throws IllegalAccessException {
         return enabled(SCISSOR_MODE);
+    }
+
+    /** 0.18.0: whether the scissor test is on now, from the cache when it is trusted (outside a snapshot). */
+    static boolean scissorNow() {
+        if (GlStateSnapshot.openCount() == 0 && trusted(SCISSOR)) {
+            try {
+                return scissor();
+            } catch (IllegalAccessException e) {
+                disable(e);
+            }
+        }
+        return AtmosGl.isEnabled(org.lwjgl.opengl.GL11C.GL_SCISSOR_TEST);
     }
 
     static void colorMask(boolean[] out) throws IllegalAccessException {

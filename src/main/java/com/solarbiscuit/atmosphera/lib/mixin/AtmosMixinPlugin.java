@@ -10,6 +10,8 @@ import java.util.Set;
 
 /** Applies the Sodium-port mixins only when Xenon/Embeddium is installed; runtime gating is done by AtmosState. */
 public final class AtmosMixinPlugin implements IMixinConfigPlugin {
+    private static final String REESES_SCREEN =
+            "me/jellysquid/mods/sodium/client/gui/reesesoptions/client/gui/SodiumVideoOptionsScreen.class";
     private boolean sodiumPort;
     private boolean voxy;
     private boolean distantHorizons;
@@ -33,6 +35,9 @@ public final class AtmosMixinPlugin implements IMixinConfigPlugin {
         }
         if (mixinClassName.contains(".mixin.dh.")) {
             return distantHorizons;
+        }
+        if (mixinClassName.contains(".sodium.Reeses")) {
+            return sodiumPort && AtmosCompat.sodiumPortHas(REESES_SCREEN); // 0.18.0 (MIXOPT-001): Xenon only
         }
         return !mixinClassName.contains(".mixin.sodium.") || sodiumPort;
     }

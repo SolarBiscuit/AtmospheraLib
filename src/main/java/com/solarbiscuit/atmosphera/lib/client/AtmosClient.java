@@ -29,35 +29,39 @@ import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 
 /** Client-side wiring of the library. Never loaded on a dedicated server. */
 public final class AtmosClient {
-    private static long frame;
+    /** Written on the render thread, read by mesh and worker threads (volatile since 0.18.0). */
+    private static volatile long frame;
     private static long ticks;
 
     private AtmosClient() {
     }
 
-    /** Frame counter, advanced when the sky of a new frame has been drawn. */
     /** "Reload Atmosphera" (0.8.0): unbound by default, so it clashes with nothing. */
     public static final net.minecraft.client.KeyMapping RELOAD_KEY = new net.minecraft.client.KeyMapping(
             "key.atmospheralib.reload", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue(), "key.categories.atmosphera");
 
+    /** Frame counter, advanced when the sky of a new frame has been drawn. */
     public static long frame() {
         return frame;
     }
-
-    private static final java.util.List<Runnable> LEAVE_LEVEL = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     /**
      * 0.10.3: runs a listener on the main thread each time the client leaves a level: a dimension change, a logout, a
      * switch of world. Mods drop what they hold of that level there (the level itself, its entities, block entities,
      * chunks), so a world that was left is not kept in memory until the next one starts. A listener may run more than
      * once for one departure (a logout also unloads the level), so it must be safe to repeat. Register once, at setup.
+     * 0.19.0: {@link AtmosLifecycle#onLeave} also says which dimension was left, and whether the session ends.
      */
     public static void onLeaveLevel(Runnable listener) {
-        LEAVE_LEVEL.add(listener);
+        java.util.Objects.requireNonNull(listener, "listener");
+        AtmosLifecycle.onLeave(listener.getClass().getName(), (dimension, disconnect) -> listener.run());
     }
 
+    /** From the logout to the next login: a level unloaded in between is left for good. */
+    private static boolean loggingOut;
+
     /** 0.11.4: the level the client last left, held weakly (see {@link #leaving}). */
-    private static java.lang.ref.WeakReference<net.minecraft.client.multiplayer.ClientLevel> left =
+    private static volatile java.lang.ref.WeakReference<net.minecraft.client.multiplayer.ClientLevel> left =
             new java.lang.ref.WeakReference<>(null);
 
     /**
@@ -69,25 +73,27 @@ public final class AtmosClient {
         return level != null && level == left.get();
     }
 
-    private static void leaveLevel() {
-        left = new java.lang.ref.WeakReference<>(net.minecraft.client.Minecraft.getInstance().level);
+    /** 0.18.0 (CORE-004, CORE-023): {@code level} is the one being left. */
+    private static void leaveLevel(net.minecraft.client.multiplayer.ClientLevel level, boolean disconnect) {
+        left = new java.lang.ref.WeakReference<>(level);
         // 0.11.1: the lib's own per-world state. The column field kept the level, its arrays, a native buffer and its
         // texture until the next world rendered; the synced weather of a dimension nobody publishes for any more
         // stayed in use on the way back (the server sends the new dimension's state after this, when it has one).
-        com.solarbiscuit.atmosphera.lib.world.Weather.clearSynced();
+        // 0.18.0: only that dimension's; a logout clears them all.
+        if (level != null) {
+            com.solarbiscuit.atmosphera.lib.world.Weather.dropSynced(level.dimension());
+        }
+        CameraFluid.clear();
+        com.solarbiscuit.atmosphera.lib.wind.ClientClock.leaveLevel();
+        // 0.17.10: the sandstorm at the camera belongs to the level left behind.
+        com.solarbiscuit.atmosphera.lib.world.SandSignal.clear();
         // 0.17.0: the wind's per-frame cache held the level until the next world rendered.
         com.solarbiscuit.atmosphera.lib.wind.Wind.leaveLevel();
         // At shutdown the library has freed the texture already; the delete is then skipped quietly.
         com.solarbiscuit.atmosphera.lib.world.ColumnField.release();
         // 0.17.4: the sections that hold water are those of the next level's builds.
         com.solarbiscuit.atmosphera.lib.mesh.FluidSections.clear();
-        for (Runnable listener : LEAVE_LEVEL) {
-            try {
-                listener.run();
-            } catch (RuntimeException e) {
-                AtmospheraLib.LOGGER.warn("A leave-level listener failed: {}", e.toString());
-            }
-        }
+        AtmosLifecycle.left(level == null ? null : level.dimension(), disconnect);
     }
 
     public static void init(IEventBus modBus) {
@@ -127,6 +133,10 @@ public final class AtmosClient {
             }
         });
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn e) -> {
+            loggingOut = false;
+            // 0.18.0 (CORE-023): also when the last session ended without a logout. The server's messages come after this.
+            com.solarbiscuit.atmosphera.lib.world.Weather.clearSynced();
+            com.solarbiscuit.atmosphera.lib.net.ServerSettings.clear();
             com.solarbiscuit.atmosphera.lib.world.CasterTable.reset();
             com.solarbiscuit.atmosphera.lib.world.CanopyBlocks.reset();
         });
@@ -140,15 +150,18 @@ public final class AtmosClient {
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut e) -> {
             com.solarbiscuit.atmosphera.lib.world.Weather.clearSynced();
             com.solarbiscuit.atmosphera.lib.net.ServerSettings.clear();
-            leaveLevel();
+            loggingOut = true;
+            leaveLevel(net.minecraft.client.Minecraft.getInstance().level, true);
         });
         // 0.10.3: the client leaves a level (dimension change, logout, world switch).
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.level.LevelEvent.Unload e) -> {
-            if (e.getLevel().isClientSide()) {
-                leaveLevel();
+            // 0.19.0: only the level the player is in. Another mod may keep client levels of its own (a preview, a view into
+            // another dimension); closing one of those ended the weather, the fields and the effects of the world played in.
+            if (e.getLevel() instanceof net.minecraft.client.multiplayer.ClientLevel level
+                    && (level == net.minecraft.client.Minecraft.getInstance().level || leaving(level))) {
+                leaveLevel(level, loggingOut);
                 // 0.16.0: what every mod still holds once the level is let go.
-                com.solarbiscuit.atmosphera.lib.gpu.MemoryReport.worldLeft(
-                        e.getLevel() instanceof net.minecraft.world.level.Level level ? level.dimension().location().toString() : "?");
+                com.solarbiscuit.atmosphera.lib.gpu.MemoryReport.worldLeft(level.dimension().location().toString());
             }
         });
         if (AtmosCompat.hasSodiumPort()) {
@@ -168,9 +181,13 @@ public final class AtmosClient {
             });
         }
         AtmosState.addListener((state, tier) -> {
-            GpuTimers.setEnabled(LibConfig.gpuTimers.get());
-            com.solarbiscuit.atmosphera.lib.gpu.PerfCounters.setEnabled(LibConfig.perfCounters.get());
-            ShaderPatcher.setDumpShaders(LibConfig.dumpShaders.get());
+            try {
+                GpuTimers.setEnabled(LibConfig.gpuTimers.get());
+                com.solarbiscuit.atmosphera.lib.gpu.PerfCounters.setEnabled(LibConfig.perfCounters.get());
+                ShaderPatcher.setDumpShaders(LibConfig.dumpShaders.get());
+            } catch (IllegalStateException notLoaded) {
+                // 0.18.0 (CORE-021): a refresh before the configs are read; the load refreshes again
+            }
         });
     }
 
@@ -209,7 +226,11 @@ public final class AtmosClient {
         if (event.phase == TickEvent.Phase.END) {
             AtmosState.tick(ticks++);
             StatusCommand.tick();
+            boolean reload = false;
             while (RELOAD_KEY.consumeClick()) {
+                reload = true; // 0.18.0 (CORE-022): one reload, however often the key was pressed
+            }
+            if (reload) {
                 // 0.8.0: the "Reload Atmosphera" key: settings and shaders, with the summary in chat.
                 com.solarbiscuit.atmosphera.lib.options.AtmosReload.Summary summary =
                         com.solarbiscuit.atmosphera.lib.options.AtmosReload.reload(true);
@@ -260,6 +281,8 @@ public final class AtmosClient {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY || stopped) {
             return;
         }
+        // 0.19.0: the frame's block may be written before the first terrain pass (LODs, sky passes); it had the last frame's
+        FrameUniforms.setProjection(event.getProjectionMatrix());
         startFrame();
         runPosts(PostPasses.Stage.SKY, event);
     }
@@ -316,6 +339,7 @@ public final class AtmosClient {
     public static void runFinal() {
         PostPasses.Stage stage = PostPasses.Stage.FINAL;
         if (!stopped && finalFrame == frame && finalCamera != null && PostPasses.count() > 0 && PostPasses.anyActive(stage)) {
+            finalFrame = -1; // 0.18.0: once per frame
             PostPasses.Context context = POST_CONTEXTS[stage.ordinal()].set(FINAL_PROJECTION, FINAL_VIEW, finalPartial,
                     finalCamera);
             PostPasses.run(stage, context);
@@ -363,17 +387,20 @@ public final class AtmosClient {
     }
 
     private static void shutdown(GameShuttingDownEvent event) {
-        stopped = true;
-        try {
-            SceneTextures.deleteAll();
-            com.solarbiscuit.atmosphera.lib.world.ColumnField.release();
-            FrameUniforms.delete();
-            GpuTimers.deleteAll();
-            com.solarbiscuit.atmosphera.lib.gpu.PerfCounters.deleteAll();
-            com.solarbiscuit.atmosphera.lib.gpu.MemoryReport.shutdown();
-            GpuResources.deleteAll();
-        } catch (RuntimeException e) {
-            AtmospheraLib.LOGGER.debug("GL cleanup at shutdown skipped: {}", e.toString());
-        }
+        stopped = true; // nothing draws from here on
+        // 0.19.0: in this order, each on its own (one that failed kept everything after it from being freed): what may still
+        // use the library first, what others use last
+        AtmosLifecycle.shutdown();
+        AtmosLifecycle.attempt("closing the distant terrain", com.solarbiscuit.atmosphera.lib.world.LodTerrain::shutdown);
+        AtmosLifecycle.attempt("freeing the column field", com.solarbiscuit.atmosphera.lib.world.ColumnField::release);
+        AtmosLifecycle.attempt("freeing the scene copies", SceneTextures::deleteAll);
+        AtmosLifecycle.attempt("freeing shared GL objects", com.solarbiscuit.atmosphera.lib.gpu.RenderTargets::deleteShared);
+        AtmosLifecycle.attempt("freeing the vertex array", com.solarbiscuit.atmosphera.lib.gpu.GlslPrograms::deleteShared);
+        AtmosLifecycle.attempt("freeing the frame block", FrameUniforms::delete);
+        AtmosLifecycle.attempt("freeing GPU timers", GpuTimers::deleteAll);
+        AtmosLifecycle.attempt("closing the counters", com.solarbiscuit.atmosphera.lib.gpu.PerfCounters::deleteAll);
+        AtmosLifecycle.attempt("clearing the GLSL guard", com.solarbiscuit.atmosphera.lib.gpu.GlslVersion::disarm);
+        AtmosLifecycle.attempt("the memory report", com.solarbiscuit.atmosphera.lib.gpu.MemoryReport::shutdown);
+        AtmosLifecycle.attempt("freeing the rest", GpuResources::deleteAll);
     }
 }

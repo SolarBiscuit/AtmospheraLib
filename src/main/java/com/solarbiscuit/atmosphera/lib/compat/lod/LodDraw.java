@@ -15,6 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class LodDraw {
     private static final List<Runnable> ACTIONS = new CopyOnWriteArrayList<>();
     private static volatile Runnable[] actions = new Runnable[0];
+    private static final java.util.Set<Runnable> FAILED = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     private LodDraw() {
     }
@@ -24,7 +25,7 @@ public final class LodDraw {
      * 0.13.7: synchronized, so two concurrent adds can't publish a snapshot that drops one of them.
      */
     public static synchronized void add(Runnable action) {
-        ACTIONS.add(action);
+        ACTIONS.add(java.util.Objects.requireNonNull(action, "action"));
         actions = ACTIONS.toArray(new Runnable[0]);
     }
 
@@ -36,7 +37,14 @@ public final class LodDraw {
         FrameUniforms.update(AtmosClient.frame());
         Runnable[] list = actions;
         for (int i = 0; i < list.length; i++) {
-            list[i].run();
+            try {
+                list[i].run();
+            } catch (RuntimeException | LinkageError e) {
+                // 0.18.0 (COMPAT-028): inside another mod's LOD draw; one action's fault is not the LODs' end
+                if (FAILED.add(list[i])) {
+                    com.solarbiscuit.atmosphera.lib.AtmospheraLib.LOGGER.error("An action before the LOD draw failed", e);
+                }
+            }
         }
     }
 }

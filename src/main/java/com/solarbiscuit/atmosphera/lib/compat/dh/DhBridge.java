@@ -36,11 +36,11 @@ public final class DhBridge {
     private static boolean available;
     private static Object renderProxy;
     private static Method depthTextureMethod;
-    private static Method colourTextureMethod;
+    private static Method colorTextureMethod;
     private static Field resultSuccess;
     private static Field resultPayload;
     private static int depthTexture;
-    private static int colourTexture;
+    private static int colorTexture;
     private static int refreshCountdown;
     private static int lastWidth;
     private static int lastHeight;
@@ -59,7 +59,12 @@ public final class DhBridge {
     /** 0.13.0: DH's client level wrapper of the last frame it drew (an {@code IDhApiLevelWrapper}). */
     static volatile Object levelWrapper;
     private static volatile Object terrainRepo;
-    private static boolean terrainRepoLooked;
+    private static volatile boolean terrainRepoLooked;
+    private static volatile Field terrainRepoField;
+    /** 0.18.0 (COMPAT-012/013): when what DH has not set up yet is asked for again. */
+    private static volatile long terrainRepoRetry = System.nanoTime();
+    private static long textureRetry = System.nanoTime();
+    private static final long RETRY_NS = 500_000_000L;
 
     private DhBridge() {
     }
@@ -182,7 +187,7 @@ public final class DhBridge {
             return 0;
         }
         refreshTextures();
-        return colourTexture;
+        return colorTexture;
     }
 
     private static void refreshTextures() {
@@ -196,10 +201,12 @@ public final class DhBridge {
             refreshCountdown = 60;
             texturesDirty = true;
         }
-        if (texturesDirty || depthTexture == 0) {
+        long now = System.nanoTime();
+        if (texturesDirty || depthTexture == 0 && now - textureRetry >= 0) {
             texturesDirty = false;
+            textureRetry = now + RETRY_NS;
             depthTexture = queryTexture(true);
-            colourTexture = queryTexture(false);
+            colorTexture = available ? queryTexture(false) : 0;
         }
     }
 
@@ -213,6 +220,8 @@ public final class DhBridge {
     static void levelUnloaded() {
         invalidate();
         levelWrapper = null;
+        depthTexture = 0;
+        colorTexture = 0;
         lastRenderFrame = -1_000_000L;
         DhSurfacePass.forget();
     }
@@ -228,27 +237,34 @@ public final class DhBridge {
                 Class<?> proxy = Class.forName("com.seibel.distanthorizons.api.interfaces.render.IDhApiRenderProxy");
                 depthTextureMethod = proxy.getMethod("getDhDepthTextureId");
                 try {
-                    colourTextureMethod = proxy.getMethod("getDhColorTextureId");
+                    colorTextureMethod = proxy.getMethod("getDhColorTextureId");
                 } catch (NoSuchMethodException e) {
-                    colourTextureMethod = null;
+                    colorTextureMethod = null;
                 }
             }
-            Method method = depth ? depthTextureMethod : colourTextureMethod;
+            Method method = depth ? depthTextureMethod : colorTextureMethod;
             if (method == null) {
                 return 0;
             }
             Object result = method.invoke(renderProxy);
-            if (resultSuccess == null) {
-                resultSuccess = result.getClass().getField("success");
+            if (result == null) {
+                return 0;
+            }
+            if (resultSuccess == null || resultPayload == null) {
                 resultPayload = result.getClass().getField("payload");
+                resultSuccess = result.getClass().getField("success");
             }
             if (!resultSuccess.getBoolean(result)) {
                 return 0;
             }
             Object payload = resultPayload.get(result);
             return payload instanceof Integer id ? id : 0;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            if (available) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            if (!depth) {
+                // 0.18.0: only the surface pass needs the color; the depth keeps haze and shafts right
+                AtmospheraLib.LOGGER.info("[Atmosphera] Distant Horizons color texture not readable ({}); no surface pass", e.toString());
+                colorTextureMethod = null;
+            } else if (available) {
                 available = false;
                 status = "textures not readable: " + e;
                 AtmospheraLib.LOGGER.warn("[Atmosphera] Distant Horizons textures not readable ({}); DH support off", e.toString());
@@ -283,8 +299,18 @@ public final class DhBridge {
         }
         Object repo = terrainRepo;
         if (repo == null) {
+            long now = System.nanoTime();
+            if (terrainRepoLooked || now - terrainRepoRetry < 0) {
+                return null;
+            }
+            terrainRepoRetry = now + RETRY_NS;
             try {
-                repo = Class.forName("com.seibel.distanthorizons.api.DhApi$Delayed").getField("terrainRepo").get(null);
+                Field field = terrainRepoField;
+                if (field == null) {
+                    field = Class.forName("com.seibel.distanthorizons.api.DhApi$Delayed").getField("terrainRepo");
+                    terrainRepoField = field;
+                }
+                repo = field.get(null);
                 terrainRepo = repo;
             } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
                 if (!terrainRepoLooked) {
@@ -335,7 +361,7 @@ public final class DhBridge {
                 float atmosN = atmos_Dh.x;
                 float atmosF = atmos_Dh.y;
                 float atmosNdc = atmosD * 2.0 - 1.0;
-                return 2.0 * atmosN * atmosF / (atmosF + atmosN - atmosNdc * (atmosF - atmosN));
+                return 2.0 * atmosN * atmosF / max(atmosF + atmosN - atmosNdc * (atmosF - atmosN), 1e-6);
             }
             #endif
             """;

@@ -52,6 +52,14 @@ public final class FrameUniforms {
     private static volatile int binding = -1;
     private static volatile boolean warnedOffThread;
     private static FloatBuffer staging;
+    /** 0.19.0: what the buffer holds, slot by slot: a vec4 is sent again only when it differs. */
+    private static final float[] SENT = new float[MAX_SLOTS * 4];
+    /**
+     * 0.19.0: the slots that change within a frame: the fog color, the projection (known at the first terrain pass) and the
+     * scene copies' flags (after the copy). Written once a frame, they held the last frame's values: with LODs the depth terms,
+     * and in every setup the flags. Numbers instead of names: looked at in every terrain pass.
+     */
+    private static final int[] WITHIN_FRAME;
     /** One vec4 for {@link #rewrite} (0.11.7). */
     private static FloatBuffer single;
     private static final float[] SCRATCH = new float[4];
@@ -112,6 +120,22 @@ public final class FrameUniforms {
         });
         lib("atmos_LodTerrain", "LOD terrain field (0.12.1): xy uploaded window centre corner minus camera (blocks), z centre texel (x & 255) + 256 * (z & 255), w 1 while live (world.LodTerrain)",
                 com.solarbiscuit.atmosphera.lib.world.LodTerrain::writeSlot);
+        WITHIN_FRAME = new int[] {slot("atmos_FogColor"), slot("atmos_Proj"), slot("atmos_Flags")};
+    }
+
+    private static int slot(String name) {
+        List<Slot> slots = frozen != null ? frozen : SLOTS;
+        for (int i = 0; i < slots.size(); i++) {
+            if (slots.get(i).name().equals(name)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** 0.19.0: whether some mod registered this slot ({@code torrente_Absorb}: Torrente is here). After setup. */
+    public static synchronized boolean hasSlot(String glslName) {
+        return slot(glslName) >= 0;
     }
 
     /** Writer of the {@code atmos_Lod} slot (compat.voxy.VoxyBridge); null leaves it zero. */
@@ -254,13 +278,20 @@ public final class FrameUniforms {
         return depthM32(projection) / (depthM22(projection) + 1f);
     }
 
-    /** Writes and binds the block once per frame; later calls in the same frame only rebind. */
+    /**
+     * Writes and binds the block once per frame. Later calls in the same frame bind it, and since 0.19.0 send the few slots
+     * that changed since ({@link #WITHIN_FRAME}); mostly none did.
+     */
     public static void update(long frame) {
         if (com.solarbiscuit.atmosphera.lib.client.AtmosClient.stopped()) {
             return; // 0.17.9 (COMPAT-001/002, MIXOPT-008): no new UBO after shutdown freed it
         }
         if (frame == lastFrame && buffer != 0) {
             GlCalls.bindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
+            for (int i : WITHIN_FRAME) {
+                send(i, frozen.get(i));
+            }
+            GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
             return;
         }
         lastFrame = frame;
@@ -270,8 +301,10 @@ public final class FrameUniforms {
             return;
         }
         if (buffer == 0) {
+            if (staging == null) {
+                staging = NativeMemory.allocFloat(slots.size() * 4); // first: without it a buffer alone failed every frame
+            }
             buffer = GpuResources.buffer("AtmosFrame UBO");
-            staging = NativeMemory.allocFloat(slots.size() * 4);
             GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
             GlCalls.bufferData(GL31C.GL_UNIFORM_BUFFER, slots.size() * 16L, GL15C.GL_DYNAMIC_DRAW);
             GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
@@ -279,23 +312,68 @@ public final class FrameUniforms {
         staging.clear();
         for (int i = 0, n = slots.size(); i < n; i++) { // 0.17.2 (LB-8): no iterator per frame
             Slot slot = slots.get(i);
-            SCRATCH[0] = SCRATCH[1] = SCRATCH[2] = SCRATCH[3] = 0f;
-            if (slot.feature() != null && !slot.feature().isActive()) {
-                staging.put(SCRATCH);
-                continue;
-            }
-            try {
-                slot.source().write(SCRATCH);
-            } catch (RuntimeException e) {
-                // A broken source must not take terrain rendering down; its slot stays zero.
-            }
+            write(slot);
+            take(i);
             staging.put(SCRATCH);
         }
         staging.flip();
-        GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
+        // 0.18.0 (GPU-011): glBindBufferBase binds the generic target too, so it comes first and the target ends at 0
+        GlCalls.bindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
         GlCalls.bufferSubData(GL31C.GL_UNIFORM_BUFFER, 0L, staging);
         GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
-        GlCalls.bindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
+    }
+
+    private static final java.util.Set<String> BROKEN = new java.util.HashSet<>();
+
+    /** One slot's present value into {@link #SCRATCH}. */
+    private static void write(Slot slot) {
+        SCRATCH[0] = SCRATCH[1] = SCRATCH[2] = SCRATCH[3] = 0f;
+        if (slot.feature() != null && !slot.feature().isActive()) {
+            return;
+        }
+        try {
+            slot.source().write(SCRATCH);
+        } catch (RuntimeException | LinkageError e) {
+            // A broken source must not take terrain rendering down; its slot is zero (0.18.0: also what it had
+            // written before it failed), and the log says so once.
+            SCRATCH[0] = SCRATCH[1] = SCRATCH[2] = SCRATCH[3] = 0f;
+            if (BROKEN.add(slot.name())) {
+                com.solarbiscuit.atmosphera.lib.AtmospheraLib.LOGGER.error("AtmosFrame: {} could not be written; it reads 0",
+                        slot.name(), e);
+            }
+        }
+    }
+
+    /** Notes {@link #SCRATCH} as what slot {@code i} holds; false when it held that already. */
+    private static boolean take(int i) {
+        return take(SENT, i, SCRATCH);
+    }
+
+    static boolean take(float[] sent, int slot, float[] now) {
+        boolean changed = false;
+        for (int c = 0; c < 4; c++) {
+            int at = slot * 4 + c;
+            // the bits, not the values: a NaN differs from itself and would be sent in every pass
+            if (Float.floatToRawIntBits(sent[at]) != Float.floatToRawIntBits(now[c])) {
+                sent[at] = now[c];
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** Sends slot {@code i} if its value changed. The block is bound. */
+    private static void send(int i, Slot slot) {
+        write(slot);
+        if (!take(i)) {
+            return;
+        }
+        if (single == null) {
+            single = NativeMemory.allocFloat(4);
+        }
+        single.clear();
+        single.put(SCRATCH).flip();
+        GlCalls.bufferSubData(GL31C.GL_UNIFORM_BUFFER, i * 16L, single);
     }
 
     /**
@@ -310,31 +388,13 @@ public final class FrameUniforms {
         if (slots == null || buffer == 0) {
             return;
         }
-        for (int i = 0; i < slots.size(); i++) {
-            Slot slot = slots.get(i);
-            if (!slot.name().equals(glslName)) {
-                continue;
-            }
-            if (slot.feature() != null && !slot.feature().isActive()) {
-                return;
-            }
-            SCRATCH[0] = SCRATCH[1] = SCRATCH[2] = SCRATCH[3] = 0f;
-            try {
-                slot.source().write(SCRATCH);
-            } catch (RuntimeException e) {
-                return;
-            }
-            if (single == null) {
-                single = NativeMemory.allocFloat(4);
-            }
-            single.clear();
-            single.put(SCRATCH).flip();
-            GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, buffer);
-            GlCalls.bufferSubData(GL31C.GL_UNIFORM_BUFFER, i * 16L, single);
-            GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
-            GlCalls.bindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
+        int i = slot(glslName);
+        if (i < 0) {
             return;
         }
+        GlCalls.bindBufferBase(GL31C.GL_UNIFORM_BUFFER, binding(), buffer);
+        send(i, slots.get(i));
+        GlCalls.bindBuffer(GL31C.GL_UNIFORM_BUFFER, 0);
     }
 
     public static void delete() {

@@ -192,7 +192,8 @@ public final class PostPasses {
             uniform vec4 atmos_CameraDelta;
             vec2 atmos_reproject(vec3 atmosRel, float atmosSky) {
                 vec4 atmosClip = atmos_PrevViewProj * vec4(atmosRel + atmos_CameraDelta.xyz * (1.0 - atmosSky), 1.0 - atmosSky);
-                return atmosClip.xy / atmosClip.w * 0.5 + 0.5;
+                // 0.18.0: behind last frame's camera there is no history: off the screen, which every caller rejects
+                return atmosClip.w > 1e-4 ? atmosClip.xy / atmosClip.w * 0.5 + 0.5 : vec2(-1.0);
             }
             """;
 
@@ -218,6 +219,9 @@ public final class PostPasses {
     }
 
     public static synchronized void register(AtmosFeature feature, Stage stage, int order, String name, PostPass pass) {
+        java.util.Objects.requireNonNull(feature, "feature");
+        java.util.Objects.requireNonNull(stage, "stage");
+        java.util.Objects.requireNonNull(pass, "pass");
         PASSES.add(new Entry(feature, stage, order, name, pass));
     }
 
@@ -255,7 +259,7 @@ public final class PostPasses {
             int depth = GlStateSnapshot.depth();
             try {
                 entry.pass().render(context);
-            } catch (RuntimeException e) {
+            } catch (Throwable e) {
                 // 0.11.1: put back the GL state the pass saved but did not restore, and keep the pass off until the
                 // shader reload (it threw again every frame).
                 GlStateSnapshot.restoreAbove(depth);
@@ -265,8 +269,14 @@ public final class PostPasses {
                     AtmospheraLib.LOGGER.error("Post pass {} of {} failed; off until /atmosphera reload", entry.name(),
                             entry.feature().id(), e);
                 }
+                // 0.18.0 (GPU-036): a missing class or method (another mod's version) is the pass's problem; out of memory
+                // and the like go on up, with the GL state put back
+                if (e instanceof Error error && !(e instanceof LinkageError) && !(e instanceof AssertionError)) {
+                    throw error;
+                }
+            } finally {
+                GpuTimers.end(entry.name());
             }
-            GpuTimers.end(entry.name());
         }
     }
 }

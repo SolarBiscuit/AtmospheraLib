@@ -32,7 +32,7 @@ public final class SectionReader {
     private static final MethodHandle DATA;
     private static final MethodHandle STORAGE;
     private static final MethodHandle PALETTE;
-    private static boolean usable;
+    private static volatile boolean usable;
 
     static {
         MethodHandle data = null;

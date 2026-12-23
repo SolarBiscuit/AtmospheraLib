@@ -464,21 +464,34 @@ public final class VoxyBridge {
         GpuTimers.end(translucent ? "lod_translucent" : "lod_opaque");
     }
 
+    /** The frame {@code lod_total} is open in, -1 when closed. */
+    private static long lodTotalFrame = -1;
+
+    /** 0.18.0: once a frame: every begin opened a CPU section of its own, and only the last one was closed. */
+    private static void beginLodTotal() {
+        long frame = com.solarbiscuit.atmosphera.lib.client.AtmosClient.frame();
+        if (lodTotalFrame != frame) {
+            lodTotalFrame = frame;
+            GpuTimers.begin("lod_total");
+        }
+    }
+
     /** API 5: around NeoVoxy's composite (GPU timers; {@code lod_total} runs from the first LOD draw to here). */
     static void beforeComposite() {
-        GpuTimers.begin("lod_total");
+        beginLodTotal();
         GpuTimers.begin("lod_composite");
     }
 
     static void afterComposite() {
         GpuTimers.end("lod_composite");
         GpuTimers.end("lod_total");
+        lodTotalFrame = -1;
     }
 
     /** Before every LOD draw: the AtmosFrame buffer must be current and bound (Xenon may not have drawn this frame). */
     static void beforeLodDraw(boolean translucent) {
         if (apiVersion >= 5) { // API 4 has no matching "after" callbacks
-            GpuTimers.begin("lod_total");
+            beginLodTotal();
             GpuTimers.begin(translucent ? "lod_translucent" : "lod_opaque");
         }
         com.solarbiscuit.atmosphera.lib.compat.lod.LodDraw.before();

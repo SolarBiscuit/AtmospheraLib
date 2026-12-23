@@ -22,7 +22,9 @@ public final class VoxyHostGlsl {
     public static String common(AtmosState state) {
         StringBuilder out = new StringBuilder("// ---- AtmospheraLib (Voxy host) ----\n");
         out.append("""
+                #ifndef ATMOS_HOST_DH
                 #define ATMOS_HOST_VOXY 1
+                #endif
                 #ifdef VOXY_EXT_TRANSLUCENT
                 #define ATMOS_PASS_TRANSLUCENT
                 #else

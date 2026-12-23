@@ -19,7 +19,7 @@ import java.nio.ShortBuffer;
  * {@link Uploads#guard}. Render thread only.
  */
 public final class GlCalls {
-    /** The texture and buffer bound last through this class (an upload names only its target). */
+    /** The texture and buffer bound last through this class (an upload names only its target); unpack buffers are left out. */
     static int boundTexture;
     static int boundBuffer;
 
@@ -42,7 +42,9 @@ public final class GlCalls {
     }
 
     public static void bindBuffer(int target, int buffer) {
-        boundBuffer = buffer;
+        if (target != org.lwjgl.opengl.GL21C.GL_PIXEL_UNPACK_BUFFER) {
+            boundBuffer = buffer; // 0.18.0 (GPU-010): putting vanilla's unpack buffer back is not "the bound buffer"
+        }
         if (PerfCounters.enabled) {
             PerfCounters.bindBuffer(buffer);
         }
@@ -50,6 +52,7 @@ public final class GlCalls {
     }
 
     public static void bindBufferBase(int target, int index, int buffer) {
+        boundBuffer = buffer; // the call binds the generic target too
         if (PerfCounters.enabled) {
             PerfCounters.bindBuffer(buffer);
         }
@@ -103,76 +106,100 @@ public final class GlCalls {
                                   ByteBuffer pixels) {
         if (pixels == null) {
             int bound = Uploads.beforeAllocate();
-            GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
-            Uploads.afterAllocate(bound);
+            try {
+                GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
+            } finally {
+                Uploads.afterAllocate(bound);
+            }
             return;
         }
         int guard = Uploads.guard(w, h, 1, format, type, pixels.remaining());
         if (guard == Uploads.SKIP) {
             return;
         }
-        if (PerfCounters.enabled) {
-            PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+        try {
+            if (PerfCounters.enabled) {
+                PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+            }
+            GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
+        } finally {
+            Uploads.release(guard);
         }
-        GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
-        Uploads.release(guard);
     }
 
     public static void texImage2D(int target, int level, int internal, int w, int h, int border, int format, int type,
                                   ShortBuffer pixels) {
         if (pixels == null) {
             int bound = Uploads.beforeAllocate();
-            GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
-            Uploads.afterAllocate(bound);
+            try {
+                GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
+            } finally {
+                Uploads.afterAllocate(bound);
+            }
             return;
         }
         int guard = Uploads.guard(w, h, 1, format, type, pixels.remaining() * 2L);
         if (guard == Uploads.SKIP) {
             return;
         }
-        if (PerfCounters.enabled) {
-            PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+        try {
+            if (PerfCounters.enabled) {
+                PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+            }
+            GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
+        } finally {
+            Uploads.release(guard);
         }
-        GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
-        Uploads.release(guard);
     }
 
     public static void texImage2D(int target, int level, int internal, int w, int h, int border, int format, int type,
                                   int[] pixels) {
         if (pixels == null) {
             int bound = Uploads.beforeAllocate();
-            GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
-            Uploads.afterAllocate(bound);
+            try {
+                GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
+            } finally {
+                Uploads.afterAllocate(bound);
+            }
             return;
         }
         int guard = Uploads.guard(w, h, 1, format, type, pixels.length * 4L);
         if (guard == Uploads.SKIP) {
             return;
         }
-        if (PerfCounters.enabled) {
-            PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+        try {
+            if (PerfCounters.enabled) {
+                PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+            }
+            GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
+        } finally {
+            Uploads.release(guard);
         }
-        GL11C.glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
-        Uploads.release(guard);
     }
 
     public static void texImage3D(int target, int level, int internal, int w, int h, int d, int border, int format, int type,
                                   ByteBuffer pixels) {
         if (pixels == null) {
             int bound = Uploads.beforeAllocate();
-            GL12C.glTexImage3D(target, level, internal, w, h, d, border, format, type, pixels);
-            Uploads.afterAllocate(bound);
+            try {
+                GL12C.glTexImage3D(target, level, internal, w, h, d, border, format, type, pixels);
+            } finally {
+                Uploads.afterAllocate(bound);
+            }
             return;
         }
         int guard = Uploads.guard(w, h, d, format, type, pixels.remaining());
         if (guard == Uploads.SKIP) {
             return;
         }
-        if (PerfCounters.enabled) {
-            PerfCounters.uploadBoundTexture((long) w * h * d * texelBytes(format, type));
+        try {
+            if (PerfCounters.enabled) {
+                PerfCounters.uploadBoundTexture((long) w * h * d * texelBytes(format, type));
+            }
+            GL12C.glTexImage3D(target, level, internal, w, h, d, border, format, type, pixels);
+        } finally {
+            Uploads.release(guard);
         }
-        GL12C.glTexImage3D(target, level, internal, w, h, d, border, format, type, pixels);
-        Uploads.release(guard);
     }
 
     public static void texSubImage2D(int target, int level, int x, int y, int w, int h, int format, int type, ByteBuffer pixels) {
@@ -180,11 +207,14 @@ public final class GlCalls {
         if (guard == Uploads.SKIP) {
             return;
         }
-        if (PerfCounters.enabled) {
-            PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+        try {
+            if (PerfCounters.enabled) {
+                PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+            }
+            GL11C.glTexSubImage2D(target, level, x, y, w, h, format, type, pixels);
+        } finally {
+            Uploads.release(guard);
         }
-        GL11C.glTexSubImage2D(target, level, x, y, w, h, format, type, pixels);
-        Uploads.release(guard);
     }
 
     public static void texSubImage2D(int target, int level, int x, int y, int w, int h, int format, int type, ShortBuffer pixels) {
@@ -192,11 +222,14 @@ public final class GlCalls {
         if (guard == Uploads.SKIP) {
             return;
         }
-        if (PerfCounters.enabled) {
-            PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+        try {
+            if (PerfCounters.enabled) {
+                PerfCounters.uploadBoundTexture((long) w * h * texelBytes(format, type));
+            }
+            GL11C.glTexSubImage2D(target, level, x, y, w, h, format, type, pixels);
+        } finally {
+            Uploads.release(guard);
         }
-        GL11C.glTexSubImage2D(target, level, x, y, w, h, format, type, pixels);
-        Uploads.release(guard);
     }
 
     public static void texSubImage3D(int target, int level, int x, int y, int z, int w, int h, int d, int format, int type,
@@ -205,24 +238,47 @@ public final class GlCalls {
         if (guard == Uploads.SKIP) {
             return;
         }
-        if (PerfCounters.enabled) {
-            PerfCounters.uploadBoundTexture((long) w * h * d * texelBytes(format, type));
+        try {
+            if (PerfCounters.enabled) {
+                PerfCounters.uploadBoundTexture((long) w * h * d * texelBytes(format, type));
+            }
+            GL12C.glTexSubImage3D(target, level, x, y, z, w, h, d, format, type, pixels);
+        } finally {
+            Uploads.release(guard);
         }
-        GL12C.glTexSubImage3D(target, level, x, y, z, w, h, d, format, type, pixels);
-        Uploads.release(guard);
     }
 
     /** Bytes one texel takes in the source memory (the formats the family uses; packed types as a whole). */
     static int texelBytes(int format, int type) {
+        // 0.18.0 (GPU-005): a packed type holds a whole texel; counted per channel, a good upload looked too short
+        switch (type) {
+            case GL12C.GL_UNSIGNED_BYTE_3_3_2, GL12C.GL_UNSIGNED_BYTE_2_3_3_REV -> {
+                return 1;
+            }
+            case GL12C.GL_UNSIGNED_SHORT_5_6_5, GL12C.GL_UNSIGNED_SHORT_5_6_5_REV, GL12C.GL_UNSIGNED_SHORT_4_4_4_4,
+                 GL12C.GL_UNSIGNED_SHORT_4_4_4_4_REV, GL12C.GL_UNSIGNED_SHORT_5_5_5_1, GL12C.GL_UNSIGNED_SHORT_1_5_5_5_REV -> {
+                return 2;
+            }
+            case GL12C.GL_UNSIGNED_INT_8_8_8_8, GL12C.GL_UNSIGNED_INT_8_8_8_8_REV, GL12C.GL_UNSIGNED_INT_10_10_10_2,
+                 GL12C.GL_UNSIGNED_INT_2_10_10_10_REV, GL30C.GL_UNSIGNED_INT_24_8, GL30C.GL_UNSIGNED_INT_10F_11F_11F_REV,
+                 GL30C.GL_UNSIGNED_INT_5_9_9_9_REV -> {
+                return 4;
+            }
+            case GL30C.GL_FLOAT_32_UNSIGNED_INT_24_8_REV -> {
+                return 8;
+            }
+            default -> {
+            }
+        }
         int size = switch (type) {
             case GL11C.GL_UNSIGNED_BYTE, GL11C.GL_BYTE -> 1;
             case GL11C.GL_UNSIGNED_SHORT, GL11C.GL_SHORT, GL30C.GL_HALF_FLOAT -> 2;
             default -> 4;
         };
         int channels = switch (format) {
-            case GL11C.GL_RED, GL30C.GL_RED_INTEGER, GL11C.GL_DEPTH_COMPONENT -> 1;
+            case GL11C.GL_RED, GL30C.GL_RED_INTEGER, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_STENCIL_INDEX -> 1;
             case GL30C.GL_RG, GL30C.GL_RG_INTEGER -> 2;
-            case GL11C.GL_RGB, GL30C.GL_RGB_INTEGER -> 3;
+            case GL11C.GL_RGB, GL30C.GL_RGB_INTEGER, GL12C.GL_BGR -> 3;
             default -> 4;
         };
         return size * channels;

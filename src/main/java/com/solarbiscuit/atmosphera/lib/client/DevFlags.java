@@ -73,7 +73,8 @@ public final class DevFlags {
 
     /** 0.15.0: any other property of the dev file, for A/B tests inside one mod; {@code def} when it is not set. */
     public static String text(String key, String def) {
-        return FILE.getProperty(key, def).trim();
+        String value = FILE.getProperty(key, def);
+        return value == null ? null : value.trim();
     }
 
     static {
@@ -82,8 +83,8 @@ public final class DevFlags {
         if (Files.exists(path)) {
             try (Reader reader = Files.newBufferedReader(path)) {
                 file.load(reader);
-            } catch (IOException ignored) {
-                // No dev flags.
+            } catch (IOException | IllegalArgumentException ignored) {
+                // No dev flags, or (0.18.0) a bad unicode escape: the lines before it count.
             }
         }
         PROFILE_TEST = file.getProperty("profile_test", "").trim();
@@ -116,6 +117,9 @@ public final class DevFlags {
                 values = new float[parts.length];
                 for (int i = 0; i < parts.length; i++) {
                     values[i] = Float.parseFloat(parts[i].trim());
+                    if (!Float.isFinite(values[i])) {
+                        throw new NumberFormatException(parts[i]);
+                    }
                 }
             } catch (NumberFormatException e) {
                 values = new float[0];
@@ -128,7 +132,7 @@ public final class DevFlags {
         } catch (NumberFormatException e) {
             hold = 20f;
         }
-        CLOCK_HOLD = Math.max(1f, hold);
+        CLOCK_HOLD = Float.isFinite(hold) ? Math.max(1f, hold) : 20f; // 0.18.0: a NaN divided by zero every frame
         int reloadAt;
         try {
             reloadAt = Integer.parseInt(file.getProperty("reload_at", "0").trim());
@@ -144,7 +148,7 @@ public final class DevFlags {
         if (sweepParts.length == 3) {
             try {
                 sweep = new float[] {Float.parseFloat(sweepParts[0]), Float.parseFloat(sweepParts[1]),
-                        Float.parseFloat(sweepParts[2])};
+                        Math.abs(Float.parseFloat(sweepParts[2]))};
             } catch (NumberFormatException e) {
                 sweep = null;
             }

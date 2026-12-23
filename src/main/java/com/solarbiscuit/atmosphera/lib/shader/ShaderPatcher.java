@@ -43,8 +43,8 @@ public final class ShaderPatcher {
 
     private enum Verdict { UNKNOWN, PATCH, SKIP }
 
-    private static Verdict verdict = Verdict.UNKNOWN;
-    private static String problem;
+    private static volatile Verdict verdict = Verdict.UNKNOWN; // 0.18.0 (WMS-012): the status command reads both
+    private static volatile String problem;
     private static boolean dump;
 
     private ShaderPatcher() {

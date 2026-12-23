@@ -25,6 +25,9 @@ public final class OverlapGuard {
         }
 
         private static boolean compactFormat() {
+            if (!AtmosCompat.hasSodiumPort()) {
+                return false; // 0.18.0 (COMPAT-031): the missing class was looked for once a second
+            }
             try {
                 return me.jellysquid.mods.sodium.client.SodiumClientMod.options().performance.useCompactVertexFormat;
             } catch (Throwable e) {
@@ -36,6 +39,7 @@ public final class OverlapGuard {
         public boolean sameAs(Environment other) {
             return other != null && java.util.Objects.equals(anchorProblem, other.anchorProblem)
                     && amdiumActive == other.amdiumActive && pack.equals(other.pack)
+                    && java.util.Objects.equals(packResult, other.packResult)
                     && compactVertexFormat == other.compactVertexFormat;
         }
     }

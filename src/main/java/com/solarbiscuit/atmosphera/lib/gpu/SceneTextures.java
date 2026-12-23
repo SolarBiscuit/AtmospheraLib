@@ -146,6 +146,21 @@ public final class SceneTextures {
         if (!depth && !color) {
             return;
         }
+        // 0.18.0 (GPU-002): a blit is clipped by the scissor box of whoever left the test on
+        boolean scissor = GlStateCache.scissorNow();
+        if (scissor) {
+            GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
+        }
+        try {
+            copyNow(depth, color);
+        } finally {
+            if (scissor) {
+                GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
+            }
+        }
+    }
+
+    private static void copyNow(boolean depth, boolean color) {
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         int drawing = AtmosGl.getInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
         // 0.15.0: under Fabulous graphics the opaque scene is in the main target, but this runs before the pass binds its
@@ -210,12 +225,15 @@ public final class SceneTextures {
         private int height;
         private int internalFormat;
         private boolean valid;
-        private boolean broken;
+        /** The size the copy could not be made at; 0 when it works. Tried again at another size (0.18.0, GPU-004). */
+        private int brokenWidth;
+        private int brokenHeight;
         private boolean verifyNext;
         private boolean copyTexture;
         // Source format cache (0.3.22): the format is read only when the source framebuffer or its size changes,
         // or every FORMAT_RECHECK copies as a safety net, instead of 3-4 glGet calls per frame.
         private int formatSource;
+        private int formatSourceNow;
         private int formatWidth;
         private int formatHeight;
         private int formatCached;
@@ -233,7 +251,7 @@ public final class SceneTextures {
          * using the copy-texture fallback, no verification pending and no format re-read due.
          */
         boolean ready(int source, int w, int h) {
-            return !broken && framebuffer != 0 && !copyTexture && !verifyNext && formatCached != 0
+            return framebuffer != 0 && !copyTexture && !verifyNext && formatCached != 0
                     && source == formatSource && w == formatWidth && h == formatHeight && formatAge + 1 < FORMAT_RECHECK
                     && w == width && h == height && formatCached == allocatedFrom;
         }
@@ -248,11 +266,16 @@ public final class SceneTextures {
 
         /** Expects {@code source} bound as the read framebuffer. */
         void copy(int source, int w, int h) {
-            if (broken) {
+            if (w <= 0 || h <= 0) {
+                valid = false; // a minimized window
+                return;
+            }
+            if (w == brokenWidth && h == brokenHeight) {
                 return;
             }
             if (source != formatSource || w != formatWidth || h != formatHeight || formatCached == 0
                     || ++formatAge >= FORMAT_RECHECK) {
+                formatSourceNow = source;
                 formatCached = sourceFormat();
                 formatSource = source;
                 formatWidth = w;
@@ -261,7 +284,7 @@ public final class SceneTextures {
             }
             int format = formatCached;
             if (format == 0) {
-                fail("could not read the source attachment format of framebuffer " + source);
+                fail("could not read the source attachment format of framebuffer " + source, w, h);
                 return;
             }
             if (framebuffer == 0 || w != width || h != height || format != allocatedFrom) {
@@ -313,6 +336,10 @@ public final class SceneTextures {
         }
 
         private int sourceFormat() {
+            if (formatSourceNow == 0) {
+                // The window itself has no attachment object, and asking for one is a GL error (0.18.0, GPU-013).
+                return depth ? GL11C.GL_DEPTH_COMPONENT : GL11C.GL_RGBA8;
+            }
             int attachment = depth ? GL30C.GL_DEPTH_ATTACHMENT : GL30C.GL_COLOR_ATTACHMENT0;
             int type = GL30C.glGetFramebufferAttachmentParameteri(GL30C.GL_READ_FRAMEBUFFER, attachment,
                     GL30C.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
@@ -332,13 +359,14 @@ public final class SceneTextures {
                 GL30C.glBindRenderbuffer(GL30C.GL_RENDERBUFFER, previous);
                 return format;
             }
-            // Default framebuffer (no attachment object): fall back to common formats.
+            // No attachment: fall back to common formats.
             return depth ? GL11C.GL_DEPTH_COMPONENT : GL11C.GL_RGBA8;
         }
 
         private boolean allocate(int w, int h, int format) {
             int sourceFormatOf = format;
             release();
+            formatCached = format; // release() forgot it
             int pixelFormat;
             int pixelType;
             int attachment;
@@ -369,13 +397,16 @@ public final class SceneTextures {
             GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, previousTexture);
 
             framebuffer = GpuResources.framebuffer(label);
-            GlCalls.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, framebuffer);
+            // Both targets (copy() binds the source for reading again): glReadBuffer sets the one bound for reading.
+            GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
             GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, attachment, GL11C.GL_TEXTURE_2D, texture, 0);
             GL11C.glDrawBuffer(depth ? GL11C.GL_NONE : GL30C.GL_COLOR_ATTACHMENT0);
+            // 0.18.0 (GPU-012): before GL 4.1 a framebuffer without color is incomplete unless this is NONE too
+            GL11C.glReadBuffer(depth ? GL11C.GL_NONE : GL30C.GL_COLOR_ATTACHMENT0);
             int status = GL30C.glCheckFramebufferStatus(GL30C.GL_DRAW_FRAMEBUFFER);
             if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
                 fail("framebuffer incomplete (status 0x" + Integer.toHexString(status) + ", format 0x"
-                        + Integer.toHexString(format) + ")");
+                        + Integer.toHexString(format) + ")", w, h);
                 return false;
             }
             width = w;
@@ -389,10 +420,15 @@ public final class SceneTextures {
         }
 
         private static int bytesPerTexel(int format) {
-            return format == GL30C.GL_DEPTH32F_STENCIL8 ? 8 : format == GL30C.GL_DEPTH_COMPONENT16 ? 2 : 4;
+            return Textures.bytesPerTexel(format);
         }
 
         void release() {
+            // 0.18.0 (GPU-014): the source's format is asked again after the copy was off
+            formatCached = 0;
+            formatAge = 0;
+            allocatedFrom = 0;
+            width = height = 0;
             if (framebuffer != 0) {
                 GpuResources.deleteFramebuffer(framebuffer);
                 framebuffer = 0;
@@ -404,15 +440,16 @@ public final class SceneTextures {
             valid = false;
         }
 
-        private void fail(String reason) {
-            broken = true;
+        private void fail(String reason, int w, int h) {
             release();
-            AtmospheraLib.LOGGER.warn("The {} copy is disabled: {}. Features needing it lose that effect.", label, reason);
+            brokenWidth = w;
+            brokenHeight = h;
+            AtmospheraLib.LOGGER.warn("The {} copy is off at {}x{}: {}. Features needing it lose that effect.", label, w, h,
+                    reason);
         }
 
         String describe() {
-            if (broken) return "broken";
-            if (framebuffer == 0) return "off";
+            if (framebuffer == 0) return brokenWidth != 0 ? "broken at " + brokenWidth + "x" + brokenHeight : "off";
             return width + "x" + height + " 0x" + Integer.toHexString(internalFormat) + (copyTexture ? " (copyTex)" : " (blit)");
         }
     }

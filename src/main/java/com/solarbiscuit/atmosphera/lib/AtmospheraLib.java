@@ -25,11 +25,11 @@ public final class AtmospheraLib {
         // (tools/common/voxy-glsl-check) builds the mods outside Forge's networking and skips it.
         if (!Boolean.getBoolean("atmosphera.offlineDump")) {
             com.solarbiscuit.atmosphera.lib.net.AtmosNet.init();
-            // 0.14.0 (PF-LIB-17): option values are cached per server tick too (server views, both sides).
+            // 0.14.0 (PF-LIB-17): the values of server views are cached per server tick (0.18.0: only theirs).
             net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
                     (net.minecraftforge.event.TickEvent.ServerTickEvent e) -> {
                         if (e.phase == net.minecraftforge.event.TickEvent.Phase.START) {
-                            com.solarbiscuit.atmosphera.lib.options.AtmosOption.invalidateAll();
+                            com.solarbiscuit.atmosphera.lib.options.AtmosOption.invalidateServer();
                         }
                     });
         }

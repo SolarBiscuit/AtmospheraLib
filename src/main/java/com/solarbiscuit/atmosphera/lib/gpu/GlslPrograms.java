@@ -101,7 +101,7 @@ public final class GlslPrograms {
      * 2026-11 at the first draw).
      */
     public static String header460() {
-        return "#version 460 core\n" + FrameUniforms.glslBlock() + com.solarbiscuit.atmosphera.lib.shader.ShaderLibrary.POST;
+        return GlslVersion.V460_LINE + "\n" + FrameUniforms.glslBlock() + com.solarbiscuit.atmosphera.lib.shader.ShaderLibrary.POST;
     }
 
     /** Draws one triangle covering the viewport (use with {@link #FULLSCREEN_VERTEX}). Restores the VAO binding. */
@@ -121,7 +121,7 @@ public final class GlslPrograms {
         GlCalls.bindVertexArray(previous);
     }
 
-    static void deleteShared() {
+    public static void deleteShared() {
         if (emptyVao != 0) {
             GpuResources.deleteVertexArray(emptyVao);
             emptyVao = 0;

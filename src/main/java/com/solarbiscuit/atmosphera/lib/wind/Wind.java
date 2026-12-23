@@ -16,6 +16,7 @@ public final class Wind {
     }
 
     public static synchronized void register(WindProvider candidate, int priority) {
+        java.util.Objects.requireNonNull(candidate, "wind provider");
         if (priority > providerPriority) {
             provider = candidate;
             providerPriority = priority;
@@ -106,8 +107,9 @@ public final class Wind {
 
         @Override
         public void sample(Level level, double x, double y, double z, float partialTick, WindVector out) {
-            global(level, partialTick, out);
+            // 0.18.0: one clock read for both (a frame between two reads mixed two times)
             double t = AtmosClock.worldSeconds(level, partialTick);
+            at(level, t, partialTick, out);
             double local = 1.0 + 0.15 * Math.sin(x * 0.031 + t * 0.5) * Math.cos(z * 0.027 - t * 0.4);
             double altitude = Mth.clamp((y - level.getSeaLevel()) / 128.0, 0.0, 0.5);
             out.strength = Mth.clamp((float) (out.strength * local * (1.0 + altitude)), 0f, 1f);

@@ -12,8 +12,9 @@ import org.lwjgl.opengl.GLCapabilities;
  * version is unknown and {@link #atLeast} answers true, so nothing is switched off before the first real check.
  */
 public final class GlCaps {
-    private static int version = -1;
-    private static String renderer = "";
+    /** Volatile (0.18.0, GPU-024): read without the lock by any thread; written last, after {@link #renderer}. */
+    private static volatile int version = -1;
+    private static volatile String renderer = "";
 
     private GlCaps() {
     }

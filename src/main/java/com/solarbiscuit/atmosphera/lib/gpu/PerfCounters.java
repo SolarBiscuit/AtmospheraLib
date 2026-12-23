@@ -111,9 +111,9 @@ public final class PerfCounters {
             OPEN[depth] = s;
             PUSHED[depth] = debugGroups;
             depth++;
-        }
-        if (debugGroups) {
-            GL43C.glPushDebugGroup(GL43C.GL_DEBUG_SOURCE_APPLICATION, 0, name);
+            if (debugGroups) { // 0.18.0: only what end() can pop again
+                GL43C.glPushDebugGroup(GL43C.GL_DEBUG_SOURCE_APPLICATION, 0, name);
+            }
         }
         if (queryOwner == null && pipelineStats()) {
             s.beginQuery();
@@ -166,6 +166,23 @@ public final class PerfCounters {
             countDraws(n);
             GL_WORK[Owners.PACK][DRAWS] += n;
         }
+    }
+
+    private static boolean inPackCopy;
+
+    /**
+     * 0.18.0 (MIXOPT-006): a copy into Xenon's staging buffer begins; when that is full it hands the same bytes on to the
+     * fallback buffer, whose call must not count them again. {@link #packCopyDone} at its end.
+     */
+    public static void packCopy(long bytes) {
+        if (!inPackCopy) {
+            inPackCopy = true;
+            packUpload(bytes);
+        }
+    }
+
+    public static void packCopyDone() {
+        inPackCopy = false;
     }
 
     /** 0.16.0: mesh bytes vanilla or the terrain renderer sends to the GPU. */
@@ -267,9 +284,12 @@ public final class PerfCounters {
         debugGroups = debugGroupsAvailable();
         if (windowStart == 0) {
             windowStart = now;
+            JvmStats.start();
         } else if (now - windowStart >= WINDOW_NANOS) {
+            double seconds = (now - windowStart) / 1.0e9;
             windowStart = now;
             writeWindow();
+            JvmStats.window(LocalDateTime.now().format(TIME), seconds);
         }
     }
 
@@ -297,6 +317,12 @@ public final class PerfCounters {
     }
 
     public static void deleteAll() {
+        // 0.18.0 (GPU-022): switched off inside a section: its query ends and its debug group is popped first
+        long now = System.nanoTime();
+        while (depth > 0) {
+            depth--;
+            close(OPEN[depth], now, PUSHED[depth]);
+        }
         for (Section s : SECTIONS.values()) {
             s.deleteQueries();
         }
@@ -385,6 +411,11 @@ public final class PerfCounters {
 
     private static final String CPU_HEADER = "time,section,frames,cpu_ms_avg,draws,state_calls,gl_reads,fs_invocations\n";
 
+    /** A row for one of the CSVs in {@code logs/}, written on the writer thread. */
+    static void log(String name, String header, String row) {
+        WRITER.execute(() -> append(name, header, row));
+    }
+
     private static void append(String name, String header, String rows) {
         try {
             Path file = FMLPaths.GAMEDIR.get().resolve("logs").resolve(name);
@@ -441,8 +472,8 @@ public final class PerfCounters {
 
         void beginQuery() {
             int slot = (int) (frame % RING);
-            if (issuedFrame[slot] == frame) {
-                return;
+            if (issuedFrame[slot] >= 0) {
+                return; // counted this frame already, or the GPU is still at the last one (0.18.0)
             }
             if (queries == null) {
                 queries = new int[RING];

@@ -65,13 +65,11 @@ public final class DhSurfacePass {
     private static int copyWidth;
     private static int copyHeight;
     private static int copyFormat;
-    private static int sourceColour;
+    private static int sourceColor;
     private static int readFramebuffer;
     private static int copyFramebuffer;
 
     private static long runs;
-    private static long lastPackCheck;
-    private static boolean packActive;
     private static String problem;
 
     // Saved GL state (render thread; the pass runs inside DH's render, which manages GL state itself)
@@ -115,12 +113,7 @@ public final class DhSurfacePass {
         if (LibConfig.dhSurfacePass == null || !LibConfig.dhSurfacePass.get()) {
             return false;
         }
-        long now = System.nanoTime();
-        if (now - lastPackCheck > 1_000_000_000L) {
-            lastPackCheck = now;
-            packActive = ShaderPackState.probe().active();
-        }
-        return !packActive && ShaderSnippets.any(AtmosFeature::isActive, ShaderHook.LOD_SURFACE);
+        return !com.solarbiscuit.atmosphera.lib.state.AtmosState.packActive() && ShaderSnippets.any(AtmosFeature::isActive, ShaderHook.LOD_SURFACE);
     }
 
     /** From DH's before-apply-shader event (render thread). */
@@ -182,9 +175,7 @@ public final class DhSurfacePass {
                 bind(SAMPLER_UNITS[i], texture);
                 GL20C.glUniform1i(uSamplers[i], SAMPLER_UNITS[i]);
             }
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                GL20C.glUniformMatrix4fv(uInvViewProj, false, com.solarbiscuit.atmosphera.lib.gpu.GlScratch.mat4(INV_VIEW_PROJ));
-            }
+            GL20C.glUniformMatrix4fv(uInvViewProj, false, com.solarbiscuit.atmosphera.lib.gpu.GlScratch.mat4(INV_VIEW_PROJ));
             GlslPrograms.drawFullscreen();
             runs++;
         } finally {
@@ -227,6 +218,8 @@ public final class DhSurfacePass {
             copyWidth = width;
             copyHeight = height;
             copyFormat = format;
+            GpuResources.textureBytes(copyTexture, (long) width * height
+                    * com.solarbiscuit.atmosphera.lib.gpu.Textures.bytesPerTexel(format));
             GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, copyFramebuffer);
             GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D,
                     copyTexture, 0);
@@ -239,8 +232,8 @@ public final class DhSurfacePass {
         // framebuffer kept the deleted one (a copy of, and drawing into, a texture of another size).
         GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, readFramebuffer);
         GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, colour, 0);
-        if (colour != sourceColour || resized) {
-            sourceColour = colour;
+        if (colour != sourceColor || resized) {
+            sourceColor = colour;
             if (GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
                 fail("DH's colour texture cannot be drawn into");
                 return false;
@@ -252,6 +245,7 @@ public final class DhSurfacePass {
     private static void fail(String why) {
         failed = true;
         problem = why;
+        freeTargets(); // 0.18.0 (COMPAT-011): kept until the game closed
         AtmospheraLib.LOGGER.error("[Atmosphera] DH surface pass off: {}", why);
     }
 
@@ -376,7 +370,7 @@ public final class DhSurfacePass {
 
     /** Level unload: drop the attachment so a new DH texture id is attached fresh. */
     static void forget() {
-        sourceColour = 0;
+        sourceColor = 0;
     }
 
     /** Shader reload: rebuild the program and try again after a failure. */
@@ -385,9 +379,27 @@ public final class DhSurfacePass {
             GpuResources.deleteProgram(program);
             program = 0;
         }
+        freeTargets();
         programSignature = Long.MIN_VALUE;
         failed = false;
         problem = null;
+    }
+
+    private static void freeTargets() {
+        if (copyTexture != 0) {
+            GpuResources.deleteTexture(copyTexture);
+            copyTexture = 0;
+        }
+        if (readFramebuffer != 0) {
+            GpuResources.deleteFramebuffer(readFramebuffer);
+            readFramebuffer = 0;
+        }
+        if (copyFramebuffer != 0) {
+            GpuResources.deleteFramebuffer(copyFramebuffer);
+            copyFramebuffer = 0;
+        }
+        copyWidth = copyHeight = copyFormat = 0;
+        sourceColor = 0;
     }
 
     /** For the status line. */
@@ -423,17 +435,19 @@ public final class DhSurfacePass {
                 vec4 atmosSrc = texture(u_Colour, v_Uv);
                 float atmosDepth = texture(atmos_DhDepth, v_Uv).r;
                 float atmosAxis = atmos_dhDistance(v_Uv);
-                if (atmosDepth >= 1.0 || atmosAxis > 1e8) {
-                    fragColor = atmosSrc;
-                    return;
-                }
+                // 0.18.0 (COMPAT-010): the position and its derivatives first, for every pixel: after an early return in a
+                // neighbor they are undefined, along every silhouette
                 vec4 atmosFarH = u_InvViewProj * vec4(v_Uv * 2.0 - 1.0, 1.0, 1.0);
                 vec3 atmosRay = normalize(atmosFarH.xyz / atmosFarH.w);
                 vec4 atmosFwdH = u_InvViewProj * vec4(0.0, 0.0, 1.0, 1.0);
                 vec3 atmosFwd = normalize(atmosFwdH.xyz / atmosFwdH.w);
-                vec3 atmosPos = atmosRay * (atmosAxis / max(dot(atmosRay, atmosFwd), 1e-3));
+                vec3 atmosPos = atmosRay * (min(atmosAxis, 1e6) / max(dot(atmosRay, atmosFwd), 1e-3));
                 vec3 atmosN = cross(dFdx(atmosPos), dFdy(atmosPos));
                 atmosN = dot(atmosN, atmosN) > 1e-12 ? normalize(atmosN) : vec3(0.0, 1.0, 0.0);
+                if (atmosDepth >= 1.0 || atmosAxis > 1e8) {
+                    fragColor = atmosSrc;
+                    return;
+                }
                 if (dot(atmosN, atmosPos) > 0.0) {
                     atmosN = -atmosN;
                 }

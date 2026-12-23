@@ -62,11 +62,12 @@ public final class SkySource {
 
     /** The drawn sun's angular radius in radians (0.15.0). Render thread. */
     public static float sunRadius() {
-        if (!active()) {
+        Provider p = active() ? provider : null;
+        if (p == null) {
             return VANILLA_SUN;
         }
-        float r = provider.sunRadius();
-        return r > 0f ? r : SKY_MOD_SUN;
+        float r = p.sunRadius();
+        return r > 0f && r < 1f ? r : SKY_MOD_SUN; // 0.18.0 (WMS-008): radians; no sun fills half the sky
     }
 
     /**
@@ -98,10 +99,15 @@ public final class SkySource {
     private SkySource() {
     }
 
+    /** 0.18.0 (WMS-008): one color that is not a number spread from the frame block to every shader that reads it. */
+    private static boolean finite(float[] rgb) {
+        return Float.isFinite(rgb[0]) && Float.isFinite(rgb[1]) && Float.isFinite(rgb[2]);
+    }
+
     /** Registers the sky provider, active while {@code feature} is active. One provider; the last one wins. */
     public static synchronized void register(AtmosFeature feature, Provider candidate) {
-        owner = feature;
-        provider = candidate;
+        owner = java.util.Objects.requireNonNull(feature, "feature");
+        provider = java.util.Objects.requireNonNull(candidate, "provider");
     }
 
     /** True while a provider's feature is active. Any thread. */
@@ -112,7 +118,8 @@ public final class SkySource {
 
     /** Fills out[0..2] with the drawn sky's colour and returns true, or returns false (use vanilla's). Render thread. */
     public static boolean skyColor(float[] out) {
-        if (!active() || !provider.skyColor(RGB)) {
+        Provider p = active() ? provider : null;
+        if (p == null || !p.skyColor(RGB) || !finite(RGB)) {
             return false;
         }
         out[0] = RGB[0];
@@ -126,7 +133,8 @@ public final class SkySource {
      * {@code out} alone and returns false (the moon is its usual colour). For night light (Lumis). Render thread.
      */
     public static boolean moonTint(float[] out) {
-        if (!active() || !provider.moonTint(TINT)) {
+        Provider p = active() ? provider : null;
+        if (p == null || !p.moonTint(TINT) || !finite(TINT)) {
             return false;
         }
         out[0] = TINT[0];
@@ -140,7 +148,8 @@ public final class SkySource {
      * true; otherwise leaves {@code out} alone and returns false. For night light (Lumis). Render thread.
      */
     public static boolean nightLight(float[] out) {
-        if (!active() || !provider.nightLight(NIGHT)) {
+        Provider p = active() ? provider : null;
+        if (p == null || !p.nightLight(NIGHT) || !finite(NIGHT)) {
             return false;
         }
         out[0] = NIGHT[0];
@@ -155,7 +164,8 @@ public final class SkySource {
      * by the sky and light (Lumis) so both have one sunset colour. Render thread.
      */
     public static boolean sunColor(float altitude, float[] out) {
-        if (!active() || !provider.sunColor(altitude, SUN)) {
+        Provider p = active() ? provider : null;
+        if (p == null || !p.sunColor(altitude, SUN) || !finite(SUN)) {
             return false;
         }
         out[0] = SUN[0];
@@ -169,7 +179,8 @@ public final class SkySource {
      * otherwise leaves {@code out} alone and returns false. For daylight (Lumis). Render thread.
      */
     public static boolean dayLight(float[] out) {
-        if (!active() || !provider.dayLight(DAY)) {
+        Provider p = active() ? provider : null;
+        if (p == null || !p.dayLight(DAY) || !finite(DAY)) {
             return false;
         }
         out[0] = DAY[0];

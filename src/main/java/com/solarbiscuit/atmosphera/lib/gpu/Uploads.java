@@ -48,6 +48,9 @@ public final class Uploads {
             report("an upload batch was never ended", true);
         }
         open = true;
+        if (alignment != 1 && alignment != 2 && alignment != 4 && alignment != 8) {
+            alignment = 1; // 0.18.0 (GPU-039): the only four GL takes; 1 reads any buffer right
+        }
         Uploads.alignment = alignment;
         savedPbo = AtmosGl.getInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING);
         if (savedPbo != 0) {

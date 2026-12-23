@@ -16,7 +16,7 @@ public final class RealClock {
     /** Seconds since the last call (at most {@code maxStep}), or 0 on the first call and after {@link #reset}. */
     public float step() {
         long now = System.nanoTime();
-        float dt = last == 0L ? 0f : Math.min(maxStep, (now - last) / 1e9f);
+        float dt = last == 0L ? 0f : (float) Math.max(0.0, Math.min(maxStep, (now - last) / 1e9));
         last = now;
         return dt;
     }

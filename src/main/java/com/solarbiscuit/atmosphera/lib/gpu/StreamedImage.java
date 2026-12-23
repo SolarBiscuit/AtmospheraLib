@@ -36,6 +36,7 @@ public final class StreamedImage {
         public final int height;
         public final int channels;
         private final boolean stb;
+        private boolean freed;
 
         Decoded(ByteBuffer pixels, int width, int height, int channels, boolean stb) {
             this.pixels = pixels;
@@ -45,8 +46,12 @@ public final class StreamedImage {
             this.stb = stb;
         }
 
-        /** Frees the pixels; the image must not be used afterwards. */
-        public void free() {
+        /** Frees the pixels; the image must not be used afterwards. A second call does nothing (0.18.0). */
+        public synchronized void free() {
+            if (freed) {
+                return;
+            }
+            freed = true;
             if (stb) {
                 NativeMemory.forget(pixels);
                 STBImage.stbi_image_free(pixels);
@@ -62,6 +67,9 @@ public final class StreamedImage {
      */
     public static Decoded decode(ResourceManager manager, ResourceLocation id, int channels, int maxSide, Logger logger,
                                  String what) {
+        if (channels < 1 || channels > 4 || maxSide < 1) {
+            throw new IllegalArgumentException("image " + id + ": " + channels + " channels, at most " + maxSide + " pixels");
+        }
         try {
             Resource resource = manager.getResource(id).orElse(null);
             if (resource == null) {
@@ -84,7 +92,13 @@ public final class StreamedImage {
                     logger.warn("[Atmosphera] Could not read the {} {}: {}", what, id, STBImage.stbi_failure_reason());
                     return null;
                 }
-                NativeMemory.adopt(pixels, (long) w.get(0) * h.get(0) * channels);
+                long size = (long) w.get(0) * h.get(0) * channels;
+                if (size > Integer.MAX_VALUE) { // 0.18.0 (GPU-007): the sizes below are ints
+                    STBImage.stbi_image_free(pixels);
+                    logger.warn("[Atmosphera] The {} {} is too large ({}x{}).", what, id, w.get(0), h.get(0));
+                    return null;
+                }
+                NativeMemory.adopt(pixels, size);
                 image = new Decoded(pixels, w.get(0), h.get(0), channels, true);
             } finally {
                 NativeMemory.free(file);
@@ -208,6 +222,17 @@ public final class StreamedImage {
      */
     public static int allocate(String owner, Decoded image, int unit, int internalFormat, int format) {
         int texture = GpuResources.texture(owner);
+        try {
+            allocateBound(texture, image, unit, internalFormat, format);
+        } catch (RuntimeException | Error e) {
+            GpuResources.deleteTexture(texture); // 0.18.0 (GPU-026)
+            throw e;
+        }
+        GpuResources.textureBytes(texture, (long) image.width * image.height * Textures.bytesPerTexel(internalFormat) * 4 / 3);
+        return texture;
+    }
+
+    private static void allocateBound(int texture, Decoded image, int unit, int internalFormat, int format) {
         Textures.with2D(unit, texture, () -> {
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_LINEAR);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_LINEAR);
@@ -216,8 +241,6 @@ public final class StreamedImage {
             GlCalls.texImage2D(GL11C.GL_TEXTURE_2D, 0, internalFormat, image.width, image.height, 0, format,
                     GL11C.GL_UNSIGNED_BYTE, (ByteBuffer) null);
         });
-        GpuResources.textureBytes(texture, (long) image.width * image.height * image.channels * 4 / 3);
-        return texture;
     }
 
     /**
@@ -227,7 +250,7 @@ public final class StreamedImage {
      */
     public static int uploadRows(int texture, Decoded image, int fromRow, int maxRows, int unit, int format) {
         int rows = Math.min(maxRows, image.height - fromRow);
-        if (rows <= 0) {
+        if (rows <= 0 || fromRow < 0) {
             return 0;
         }
         Textures.with2D(unit, texture, () -> {

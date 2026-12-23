@@ -60,8 +60,8 @@ final class GroupHeaderControl implements Control<Boolean> {
         mc.tell(() -> {
             if (mc.screen instanceof EmbeddiumVideoOptionsScreen screen) {
                 screen.rebuildUI();
-            } else if (mc.screen instanceof me.jellysquid.mods.sodium.client.gui.reesesoptions.client.gui.SodiumVideoOptionsScreen screen) {
-                screen.rebuildUI();
+            } else {
+                ReesesScreen.rebuild(mc.screen);
             }
         });
     }

@@ -54,22 +54,19 @@ public final class NativeMemory {
     }
 
     public static void free(ByteBuffer buffer) {
-        if (buffer != null) {
-            remove(MemoryUtil.memAddress0(buffer));
+        if (buffer != null && known(MemoryUtil.memAddress0(buffer))) {
             MemoryUtil.memFree(buffer);
         }
     }
 
     public static void free(FloatBuffer buffer) {
-        if (buffer != null) {
-            remove(MemoryUtil.memAddress0(buffer));
+        if (buffer != null && known(MemoryUtil.memAddress0(buffer))) {
             MemoryUtil.memFree(buffer);
         }
     }
 
     public static void free(ShortBuffer buffer) {
-        if (buffer != null) {
-            remove(MemoryUtil.memAddress0(buffer));
+        if (buffer != null && known(MemoryUtil.memAddress0(buffer))) {
             MemoryUtil.memFree(buffer);
         }
     }
@@ -79,14 +76,36 @@ public final class NativeMemory {
      * the buffer. Call {@link #forget} right before it is released.
      */
     public static <T extends java.nio.Buffer> T adopt(T buffer, long bytes) {
+        if (buffer == null) {
+            return null;
+        }
         add(MemoryUtil.memAddress0(buffer), bytes);
         return buffer;
     }
 
     /** The counterpart of {@link #adopt}: the memory is about to be released by its own allocator. */
     public static void forget(java.nio.Buffer buffer) {
-        remove(MemoryUtil.memAddress0(buffer));
+        if (buffer != null) {
+            remove(MemoryUtil.memAddress0(buffer));
+        }
     }
+
+    /**
+     * 0.18.0 (GPU-026): takes a block off the record before it is freed. One that is not on it was freed already (freeing it
+     * again ends the game inside the allocator) or never came from here: it is left alone and reported.
+     */
+    private static boolean known(long address) {
+        if (remove(address)) {
+            return true;
+        }
+        if (REPORTED.compareAndSet(false, true)) {
+            com.solarbiscuit.atmosphera.lib.AtmospheraLib.LOGGER.error("Native memory freed twice, or not allocated through "
+                    + "NativeMemory; left alone", new Throwable("caller"));
+        }
+        return false;
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean REPORTED = new java.util.concurrent.atomic.AtomicBoolean();
 
     static long bytes(int mod) {
         synchronized (LOCK) {
@@ -133,8 +152,8 @@ public final class NativeMemory {
         StackWalker.StackFrame caller = Owners.caller();
         int mod = Owners.of(caller);
         String site = caller == null ? "?" : caller.getFileName() + ":" + caller.getLineNumber();
-        Block old = LIVE.put(address, new Block(mod, bytes, site));
-        synchronized (LOCK) {
+        synchronized (LOCK) { // 0.18.0 (GPU-009): the map inside too, or a free between the two left the sums wrong
+            Block old = LIVE.put(address, new Block(mod, bytes, site));
             if (old != null) {
                 // the address was released behind our back (memFree without NativeMemory) and handed out again
                 BYTES[old.mod()] -= old.bytes();
@@ -147,13 +166,15 @@ public final class NativeMemory {
         }
     }
 
-    private static void remove(long address) {
-        Block block = LIVE.remove(address);
-        if (block != null) {
-            synchronized (LOCK) {
-                BYTES[block.mod()] -= block.bytes();
-                BLOCKS[block.mod()]--;
+    private static boolean remove(long address) {
+        synchronized (LOCK) {
+            Block block = LIVE.remove(address);
+            if (block == null) {
+                return false;
             }
+            BYTES[block.mod()] -= block.bytes();
+            BLOCKS[block.mod()]--;
+            return true;
         }
     }
 }

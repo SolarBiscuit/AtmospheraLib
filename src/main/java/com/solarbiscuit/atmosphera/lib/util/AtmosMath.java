@@ -13,13 +13,16 @@ public final class AtmosMath {
         return a + (b - a) * t;
     }
 
-    /** 0 to 1, clamped. */
+    /** 0 to 1, clamped; 0 for a NaN (0.18.0). */
     public static float clamp01(float v) {
-        return v < 0f ? 0f : (v > 1f ? 1f : v);
+        return v > 0f ? (v > 1f ? 1f : v) : 0f;
     }
 
-    /** Hermite step from {@code a} to {@code b}, as GLSL's {@code smoothstep}. */
+    /** Hermite step from {@code a} to {@code b}, as GLSL's {@code smoothstep}; a plain step when they are equal (0.18.0). */
     public static float smoothstep(float a, float b, float x) {
+        if (a == b) {
+            return x < a ? 0f : 1f;
+        }
         float t = clamp01((x - a) / (b - a));
         return t * t * (3f - 2f * t);
     }
@@ -27,8 +30,15 @@ public final class AtmosMath {
     /**
      * Exponential easing: {@code value} moved towards {@code target} as over {@code dt} seconds of a first-order lag
      * with time constant {@code tau} (63% of the way after {@code tau}). Frame-rate independent.
+     * 0.18.0: no time passed (or a negative step) keeps the value; a time constant of 0 or less jumps to the target.
      */
     public static float approach(float value, float target, float dt, float tau) {
+        if (!(dt > 0f)) {
+            return value;
+        }
+        if (!(tau > 0f)) {
+            return target;
+        }
         return value + (target - value) * (1f - (float) Math.exp(-dt / tau));
     }
 

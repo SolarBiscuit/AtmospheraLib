@@ -21,7 +21,7 @@ public final class AtmosCompat {
     public static final String[] KEY_MODS = {
             "embeddium", "xenon", "oculus", "amdium", "voxy", "atmospherics", "bathymetry", "cheaplighting",
             "fallingleavesforged", "solix", "collections_of_optimizations", "particle_core", "distanthorizons",
-            "badoptimizations", "polytone"
+            "badoptimizations", "polytone", "visus"
     };
     // Own logger: this class is also used by the mixin plugin, before the mod class may be loaded.
     private static final Logger LOGGER = LoggerFactory.getLogger("AtmospheraLib");
@@ -29,8 +29,8 @@ public final class AtmosCompat {
 
     private static volatile Map<String, String> present;
     private static volatile String shaderOverride;
-    private static Field amdiumEnabled;
-    private static boolean amdiumProbed;
+    private static volatile Field amdiumEnabled;
+    private static volatile boolean amdiumProbed;
 
     private AtmosCompat() {
     }
@@ -57,13 +57,25 @@ public final class AtmosCompat {
         return isLoaded("embeddium");
     }
 
+    /** 0.18.0: whether the Sodium port's jar holds this file; also true when that cannot be told. */
+    public static boolean sodiumPortHas(String path) {
+        LoadingModList list = LoadingModList.get();
+        ModFileInfo file = list == null ? null : list.getModFileById("embeddium");
+        try {
+            Path resource = file == null ? null : file.getFile().findResource(path);
+            return resource == null || Files.exists(resource);
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
     public static Map<String, String> mods() {
         Map<String, String> map = present;
         if (map == null) {
             synchronized (AtmosCompat.class) {
                 map = present;
                 if (map == null) {
-                    map = resolve();
+                    map = java.util.Collections.unmodifiableMap(resolve());
                     present = map;
                 }
             }
@@ -121,12 +133,16 @@ public final class AtmosCompat {
             return false;
         }
         if (!amdiumProbed) {
-            amdiumProbed = true;
             try {
-                amdiumEnabled = Class.forName("me.cortex.amdium.Nvidium").getField("IS_ENABLED");
+                Field field = Class.forName("me.cortex.amdium.Nvidium").getField("IS_ENABLED");
+                if (field.getType() != boolean.class || !java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+                    throw new NoSuchFieldException("IS_ENABLED is not a static boolean");
+                }
+                amdiumEnabled = field;
             } catch (ReflectiveOperationException | LinkageError e) {
                 LOGGER.warn("Could not read AMDium's state ({}); assuming it is active.", e.toString());
             }
+            amdiumProbed = true; // last: another thread must not see "probed" without the field
         }
         try {
             return amdiumEnabled == null || amdiumEnabled.getBoolean(null);

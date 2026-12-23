@@ -78,7 +78,8 @@ public final class StatusCommand {
                     case "preset" -> com.solarbiscuit.atmosphera.lib.options.Profiles.applyFamily(com.solarbiscuit.atmosphera.lib
                             .options.Profiles.Preset.valueOf(p[2].toUpperCase(java.util.Locale.ROOT)));
                     case "save" -> com.solarbiscuit.atmosphera.lib.options.Profiles.save(p[2]);
-                    default -> com.solarbiscuit.atmosphera.lib.options.Profiles.load(p[2]);
+                    case "load" -> com.solarbiscuit.atmosphera.lib.options.Profiles.load(p[2]);
+                    default -> throw new IllegalArgumentException("unknown action " + p[1]);
                 };
                 com.solarbiscuit.atmosphera.lib.options.AtmosConfig.saveAndApply();
                 AtmospheraLib.LOGGER.info("[dev] profile {} {}: {} (family preset now {})", p[1], p[2], result,

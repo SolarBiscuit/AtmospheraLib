@@ -73,13 +73,12 @@ public final class DebugFeatures {
             } finally {
                 com.solarbiscuit.atmosphera.lib.gpu.Uploads.end();
             }
+            com.solarbiscuit.atmosphera.lib.gpu.GpuResources.textureBytes(whiteTexture, 4);
             GlCalls.bindTexture(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, previous);
             org.lwjgl.opengl.GL13C.glActiveTexture(previousUnit);
         }
         return whiteTexture;
     }
-
-    private static int stageFbo;
 
     /**
      * Lib 0.4.0 check: two requested terrain samplers (units 16 and up, one per stage) and a BEFORE_TRANSLUCENT pass.
@@ -107,15 +106,7 @@ public final class DebugFeatures {
                 com.solarbiscuit.atmosphera.lib.gpu.PostPasses.Stage.BEFORE_TRANSLUCENT, 0, "debug_before_translucent", context -> {
                     com.solarbiscuit.atmosphera.lib.gpu.GlStateSnapshot saved = com.solarbiscuit.atmosphera.lib.gpu.GlStateSnapshot.save();
                     try {
-                        if (stageFbo == 0) {
-                            var target = com.solarbiscuit.atmosphera.lib.gpu.RenderTargets.create("debug stage", 1 << 20,
-                                    org.lwjgl.opengl.GL11C.GL_RGBA8, false);
-                            if (target.ensure(com.solarbiscuit.atmosphera.lib.gpu.RenderTargets.scene())) {
-                                stageFbo = 1;
-                                stageTarget = target;
-                            }
-                        }
-                        if (stageTarget != null) {
+                        if (stageTarget.ensure(com.solarbiscuit.atmosphera.lib.gpu.RenderTargets.scene())) {
                             stageTarget.bindWrite();
                             // glClearBuffer leaves the clear colour state alone.
                             org.lwjgl.opengl.GL30C.glClearBufferfv(org.lwjgl.opengl.GL11C.GL_COLOR, 0, STAGE_CLEAR);
@@ -126,7 +117,8 @@ public final class DebugFeatures {
                 });
     }
 
-    private static com.solarbiscuit.atmosphera.lib.gpu.RenderTargets.Target stageTarget;
+    private static final com.solarbiscuit.atmosphera.lib.gpu.RenderTargets.Target stageTarget =
+            com.solarbiscuit.atmosphera.lib.gpu.RenderTargets.create("debug stage", 1 << 20, org.lwjgl.opengl.GL11C.GL_RGBA8, false);
     private static final float[] STAGE_CLEAR = {0.2f, 0.4f, 0.6f, 1f};
 
     private static void leaves() {

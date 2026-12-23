@@ -194,6 +194,9 @@ public final class AtmosFeature {
          * functions). On an older context it stays inactive with the reason shown in status and the options tab.
          */
         public Builder requiresGl(int major, int minor) {
+            if (major < 1 || minor < 0 || minor > 9) {
+                throw new IllegalArgumentException("Not an OpenGL version: " + major + "." + minor);
+            }
             this.minGl = major * 10 + minor;
             return this;
         }

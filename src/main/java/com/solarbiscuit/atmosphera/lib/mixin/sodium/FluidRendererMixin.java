@@ -22,6 +22,8 @@ public abstract class FluidRendererMixin {
     @Unique private int atmos$materialBits;
     /** 0.17.3 (LB-10): light bits of spilled material fields, written into the fluid's vertices. */
     @Unique private int atmos$spillLight;
+    /** 0.18.0: this fluid block's section is marked already (a thread-local lookup per quad before). */
+    @Unique private boolean atmos$marked;
 
     @Inject(method = "render", at = @At("HEAD"))
     private void atmos$classify(WorldSlice world, FluidState fluidState, BlockPos blockPos, BlockPos offset,
@@ -33,6 +35,7 @@ public abstract class FluidRendererMixin {
         }
         int spill = com.solarbiscuit.atmosphera.lib.mesh.VertexBits.spillLight(bits);
         this.atmos$spillLight = spill;
+        this.atmos$marked = false;
         this.atmos$materialBits = spill == 0 ? bits : bits & com.solarbiscuit.atmosphera.lib.mesh.VertexBits.MATERIAL_MASK;
     }
 
@@ -42,7 +45,8 @@ public abstract class FluidRendererMixin {
     private me.jellysquid.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder.Vertex[] atmos$spill(
             me.jellysquid.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder.Vertex[] vertices) {
         int spill = this.atmos$spillLight;
-        if (spill != 0 || this.atmos$materialBits != 0) {
+        if (!this.atmos$marked && (spill != 0 || this.atmos$materialBits != 0)) {
+            this.atmos$marked = true;
             // 0.17.4 (T-16): this section holds a marked fluid quad (the scene copies are kept while it is on screen).
             com.solarbiscuit.atmosphera.lib.mesh.FluidSections.mark();
         }

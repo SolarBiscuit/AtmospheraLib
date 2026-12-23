@@ -44,6 +44,15 @@ public final class VertexBits {
         if (frozen) {
             throw new IllegalStateException("Atmosphera vertex bits must be allocated during mod construction");
         }
+        // 0.18.0 (WMS-013): two fields behind one macro would read each other's bits
+        String macro = new BitField(kind, java.util.Objects.requireNonNull(owner, "owner"),
+                java.util.Objects.requireNonNull(name, "name"), 0, 1).glslMacro();
+        for (BitField field : FIELDS) {
+            if (field.glslMacro().equals(macro)) {
+                throw new IllegalArgumentException("Vertex bits " + owner + ":" + name + " read through " + macro
+                        + ", like " + field);
+            }
+        }
         if (kind == BitField.Kind.MATERIAL && width >= 1 && materialUsed + width > MATERIAL_BITS
                 && lightUsed + width <= LIGHT_BITS) {
             // 0.17.3 (LB-10): the material bits are full; the field takes free light bits behind the same macro.

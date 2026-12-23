@@ -52,6 +52,20 @@ public final class AtmosPaths {
         return target;
     }
 
+    /**
+     * 0.18.0: writes a text file through a temporary file beside it, so a game that stops meanwhile leaves the old file, not
+     * half of the new one.
+     */
+    static void write(Path file, String text) throws IOException {
+        Path part = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(part, text, java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            Files.move(part, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(part, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
     private static void migrate(String fileName, Path target) {
         Path legacyDir = legacyDir();
         Path legacy = legacyDir.resolve(fileName);

@@ -57,6 +57,8 @@ public final class Profiles {
     /** Mod, then preset, then option path to value. */
     private static volatile Map<String, Map<Preset, Map<String, Object>>> presets = Map.of();
     private static boolean warnedLock;
+    /** 0.18.0 (MIXOPT-004): a profile file larger than this is not one of ours. */
+    private static final long MAX_BYTES = 2L << 20;
 
     private Profiles() {
     }
@@ -266,14 +268,19 @@ public final class Profiles {
 
     /** Sets every setting a custom profile holds, or null when it cannot be read. The caller saves and applies. */
     public static Result load(String name) {
-        Path file = folder().resolve(name + ".toml");
-        if (!Files.isRegularFile(file) || !file.getParent().equals(folder())) {
-            return null;
-        }
         Config root;
         try {
+            Path folder = folder();
+            Path file = folder.resolve(name + ".toml"); // throws for a name the system does not take (0.18.0)
+            if (!Files.isRegularFile(file) || !file.getParent().equals(folder)) {
+                return null;
+            }
+            if (Files.size(file) > MAX_BYTES) {
+                AtmospheraLib.LOGGER.warn("Profile {} is larger than {} KB; not read.", name, MAX_BYTES / 1024);
+                return null;
+            }
             root = TomlFormat.instance().createParser().parse(file, FileNotFoundAction.THROW_ERROR);
-        } catch (RuntimeException e) {
+        } catch (IOException | RuntimeException | StackOverflowError e) {
             AtmospheraLib.LOGGER.warn("Profile {} could not be read: {}", name, e.toString());
             return null;
         }

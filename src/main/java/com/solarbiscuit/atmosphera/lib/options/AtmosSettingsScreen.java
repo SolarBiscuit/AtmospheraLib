@@ -108,8 +108,11 @@ public final class AtmosSettingsScreen extends Screen {
     @Override
     public void onClose() {
         applied = true;
-        AtmosConfig.saveAndApply();
-        minecraft.setScreen(parent);
+        try {
+            AtmosConfig.saveAndApply();
+        } finally {
+            minecraft.setScreen(parent); // 0.18.0: whatever happens, the player gets out
+        }
     }
 
     /** 0.11.1: replaced without Done (a disconnect or kick screen): the edits are saved and applied too. */

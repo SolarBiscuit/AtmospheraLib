@@ -72,7 +72,7 @@ public final class LodFogChain {
     private static volatile Legacy legacy;
     /** Next free vec4 from the top; the last one (7) is the chain's own "built-in fog allowed" factor. */
     private static int nextTop = VEC4S - 2;
-    private static boolean anyOwner;
+    private static volatile boolean anyOwner;
     private static final float[] SCRATCH = new float[VEC4S * 4];
 
     private LodFogChain() {
@@ -81,6 +81,17 @@ public final class LodFogChain {
     /** 0.11 handler (deprecated path through {@code VoxyBridge.setLodFog}). */
     public static synchronized void setLegacy(Legacy handler) {
         legacy = handler;
+    }
+
+    /** A provider's text; 0.18.0 (COMPAT-027): "" for null and for one that throws, so the others still fog. */
+    private static String text(java.util.function.Supplier<String> glsl, String id) {
+        try {
+            String text = glsl.get();
+            return text == null || text.isBlank() ? "" : text;
+        } catch (RuntimeException e) {
+            AtmospheraLib.LOGGER.warn("LOD fog {} gave no shader text: {}", id, e.toString());
+            return "";
+        }
     }
 
     /** Adds a provider; false when the 8 vec4s are used up (the provider then gets no fog). */
@@ -109,11 +120,11 @@ public final class LodFogChain {
     /** Some fog statements exist (NeoVoxy compiles the fog hook only then). */
     public static synchronized boolean hasGlsl() {
         Legacy l = legacy;
-        if (l != null && !l.glsl().isBlank()) {
+        if (l != null && !text(l::glsl, "legacy").isEmpty()) {
             return true;
         }
         for (Entry e : PROVIDERS) {
-            if (!e.provider.glsl(Math.max(0, e.base)).isBlank()) {
+            if (!text(() -> e.provider.glsl(Math.max(0, e.base)), e.provider.id()).isEmpty()) {
                 return true;
             }
         }
@@ -122,18 +133,16 @@ public final class LodFogChain {
 
     /** The body of {@code voxyExt_fog}: legacy first, then providers in order, then the owner switch. */
     public static synchronized String glsl() {
-        if (!hasGlsl() && PROVIDERS.isEmpty()) {
-            return "";
-        }
         StringBuilder out = new StringBuilder();
         Legacy l = legacy;
-        if (l != null && !l.glsl().isBlank()) {
-            out.append("    { // legacy\n").append(l.glsl()).append("\n    }\n");
+        String legacyText = l == null ? "" : text(l::glsl, "legacy");
+        if (!legacyText.isEmpty()) {
+            out.append("    { // legacy\n").append(legacyText).append("\n    }\n");
         }
         for (Entry e : PROVIDERS) {
-            String text = e.provider.glsl(Math.max(0, e.base));
-            if (!text.isBlank()) {
-                out.append("    { // ").append(e.provider.id()).append('\n').append(text).append("\n    }\n");
+            String text = text(() -> e.provider.glsl(Math.max(0, e.base)), e.provider.id());
+            if (!text.isEmpty()) {
+                out.append("    { // ").append(e.provider.id().replaceAll("\\R", " ")).append('\n').append(text).append("\n    }\n");
             }
         }
         if (!PROVIDERS.isEmpty()) {
@@ -148,9 +157,16 @@ public final class LodFogChain {
 
     /** This frame's parameters (32 floats, zeroed by NeoVoxy before the call). Render thread. */
     public static void data(float[] out) {
+        if (out.length < VEC4S * 4) {
+            return; // not the block this was written for: its own fog stays
+        }
         Legacy l = legacy;
         if (l != null) {
-            l.data(out);
+            try {
+                l.data(out);
+            } catch (RuntimeException ex) {
+                java.util.Arrays.fill(out, 0f);
+            }
         }
         boolean owner = false;
         // 0.14.0 (PF-LIB-12): no class lock, and only the provider's own vec4s are cleared before it writes (was the

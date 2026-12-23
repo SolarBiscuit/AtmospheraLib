@@ -25,6 +25,13 @@ public final class CameraFluid {
     private CameraFluid() {
     }
 
+    /** 0.18.0 (CORE-005): the client leaves its level: the camera (which holds it) is let go. Render thread. */
+    static void clear() {
+        camera = null;
+        position = null;
+        fluid = FogType.NONE;
+    }
+
     /** The fluid (or powder snow) the main camera is in. */
     public static FogType get() {
         return get(Minecraft.getInstance().gameRenderer.getMainCamera());

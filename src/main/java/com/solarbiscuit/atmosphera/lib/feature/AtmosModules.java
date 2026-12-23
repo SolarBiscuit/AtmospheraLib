@@ -30,12 +30,15 @@ public final class AtmosModules {
 
     /** The library's config declares the switches. Mod construction. */
     public static synchronized void register(String modId, AtmosOption<Boolean> option) {
+        if (modId == null || option == null) {
+            throw new IllegalArgumentException("A mod switch needs a mod id and an option");
+        }
         SWITCHES.put(modId, option);
     }
 
     /** Whether a mod is switched on; true for anything that is not a family mod. Any thread, one volatile read. */
     public static boolean enabled(String modId) {
-        return !off.contains(modId);
+        return modId == null || !off.contains(modId);
     }
 
     /**

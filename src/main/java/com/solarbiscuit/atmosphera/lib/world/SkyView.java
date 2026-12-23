@@ -47,8 +47,8 @@ public final class SkyView {
 
     /** The sky mod's map. One provider; the last one wins. */
     public static synchronized void register(AtmosFeature ownerFeature, IntSupplier texture) {
-        owner = ownerFeature;
-        provider = texture;
+        owner = java.util.Objects.requireNonNull(ownerFeature, "feature");
+        provider = java.util.Objects.requireNonNull(texture, "texture");
     }
 
     /** The map's texture, or 0 (no sky mod, its feature off, or not drawn lately). Render thread. */
@@ -114,7 +114,7 @@ public final class SkyView {
 
     /** True while the map was drawn this frame or the one before (for providers that track their own frame). */
     public static boolean recent(long drawnFrame) {
-        return AtmosClient.frame() - drawnFrame <= 1;
+        return drawnFrame >= 0 && AtmosClient.frame() - drawnFrame <= 1; // 0.18.0: -1 is "never"
     }
 
     private static final String BODY = """

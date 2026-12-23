@@ -26,8 +26,8 @@ public final class Colors {
             return -1;
         }
         for (int i = 0; i < 6; i++) {
-            if (Character.digit(t.charAt(i), 16) < 0) {
-                return -1; // 0.11.1: parseInt accepted "+12345"
+            if (t.charAt(i) > 'f' || Character.digit(t.charAt(i), 16) < 0) {
+                return -1; // 0.11.1: parseInt accepted "+12345"; 0.18.0: and digits of other scripts
             }
         }
         try {

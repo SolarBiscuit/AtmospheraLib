@@ -27,8 +27,8 @@ public final class GlslVersion {
     public static final String V460_LINE = V460 + "\n#define ATMOS_GLSL_460";
 
     private static final int TERRAIN_FRAMES = 120;
-    private static Boolean terrainAllowed;
-    private static boolean terrainPending;
+    private static volatile Boolean terrainAllowed;
+    private static volatile boolean terrainPending;
     private static int terrainFrames;
 
     private GlslVersion() {
@@ -56,6 +56,7 @@ public final class GlslVersion {
             Path failed = dir().resolve("atmospheralib-glsl460-failed");
             Path pending = dir().resolve("atmospheralib-glsl460-pending");
             try {
+                Files.createDirectories(dir()); // 0.18.0 (GPU-019): on a fresh install the guard could not be written
                 if (Files.exists(pending)) {
                     Files.move(pending, failed, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
@@ -80,7 +81,18 @@ public final class GlslVersion {
         if (!terrainPending || ++terrainFrames < TERRAIN_FRAMES) {
             return;
         }
+        disarm();
+    }
+
+    /**
+     * Takes the guard away: terrain ran at 4.60, or (0.18.0) the game is closing as it should. Quitting within the first
+     * 120 frames left the marker, and the next start took 4.60 away for good.
+     */
+    public static void disarm() {
         synchronized (GlslVersion.class) {
+            if (!terrainPending) {
+                return;
+            }
             terrainPending = false;
             try {
                 Files.deleteIfExists(dir().resolve("atmospheralib-glsl460-pending"));

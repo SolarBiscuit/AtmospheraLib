@@ -39,8 +39,14 @@ public final class LodUnits {
      * 8-15; -1 when all are taken (the caller should leave its LOD sampler off).
      */
     public static synchronized int claim(String name, int preferred) {
+        java.util.Objects.requireNonNull(name, "name");
+        for (Map.Entry<Integer, String> e : OWNERS.entrySet()) {
+            if (e.getValue().equals(name)) {
+                return e.getKey(); // 0.18.0 (COMPAT-029): asked again, the same unit
+            }
+        }
         String owner = OWNERS.get(preferred);
-        if (preferred >= FIRST && preferred <= LAST && (owner == null || owner.equals(name))) {
+        if (preferred >= FIRST && preferred <= LAST && owner == null) {
             OWNERS.put(preferred, name);
             return preferred;
         }

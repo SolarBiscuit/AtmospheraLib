@@ -151,6 +151,7 @@ public final class AtmosConfig {
     private volatile boolean dirty;
     private volatile ModConfig modConfig;
     private volatile long lastModified;
+    private final com.solarbiscuit.atmosphera.lib.util.ReadRetry retry = new com.solarbiscuit.atmosphera.lib.util.ReadRetry();
 
     private AtmosConfig(String modId, String title, boolean serverView) {
         this.modId = modId;
@@ -579,10 +580,16 @@ public final class AtmosConfig {
     private static void saveDirty() {
         for (AtmosConfig config : all()) {
             if (config.dirty) {
-                config.dirty = false;
-                if (!config.options.isEmpty()) {
-                    config.options.get(0).value.save();
-                    config.lastModified = config.lastModified();
+                try {
+                    if (!config.options.isEmpty()) {
+                        config.options.get(0).value.save();
+                        config.lastModified = config.lastModified();
+                    }
+                    config.dirty = false;
+                } catch (RuntimeException e) {
+                    // 0.18.0 (MIXOPT-016): a full disk or a read-only file kept the player in the settings screen; the
+                    // values hold for this session, and the next save tries again
+                    AtmospheraLib.LOGGER.warn("Could not save {}'s settings: {}", config.modId, e.toString());
                 }
             }
         }
@@ -651,10 +658,10 @@ public final class AtmosConfig {
         if (!force && modified == lastModified) {
             return false;
         }
-        lastModified = modified;
         try {
             if (modConfig.getConfigData() instanceof CommentedFileConfig file) {
                 file.load();
+                lastModified = modified; // 0.18.0 (CORE-010): only once it was read
                 if (spec.correct(file) > 0) {
                     file.save();
                     lastModified = lastModified();
@@ -666,14 +673,21 @@ public final class AtmosConfig {
                 }
                 return true;
             }
+            lastModified = modified;
         } catch (RuntimeException e) {
-            AtmospheraLib.LOGGER.warn("Could not reload {}: {}", modConfig.getFileName(), e.toString());
+            retry.failed(modified);
+            if (retry.first()) {
+                AtmospheraLib.LOGGER.warn("Could not reload {}: {}", modConfig.getFileName(), e.toString());
+            }
+            if (retry.givenUp()) {
+                lastModified = modified;
+            }
         }
         return false;
     }
 
     /** The TOML as a java.io.File, kept: a stat through it allocates nothing (0.4.0; NIO built paths and attributes). */
-    private java.io.File file;
+    private volatile java.io.File file;
 
     private long lastModified() {
         try {

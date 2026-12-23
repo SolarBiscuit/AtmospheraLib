@@ -17,6 +17,8 @@ import net.minecraft.world.level.block.state.BlockState;
  *   <li>{@link #BODY}: logs, wood and stems ({@code #minecraft:logs}) and the mushroom stem, the trunks and branches
  *       inside a canopy. They count only below a cap, so a log roof with nothing on it still keeps rain out.</li>
  *   <li>{@link #OPEN}: blocks rain passes (air, plants, vines): the heightmap's rule, no motion block and no fluid.</li>
+ *   <li>{@link #FENCE} (0.17.11): fences, fence gates, iron bars and chains: rain stops at them as at a {@link #STOP}, but
+ *       wind and what it carries blow through their gaps ({@link #windDepth}). Glass panes and walls are not among them.</li>
  *   <li>{@link #STOP}: everything else: where rain stops below the canopy (ground, a roof, water).</li>
  * </ul>
  * Cached by block-state id like {@link CasterTable}; reset at login and when the server's tags arrive. Render thread
@@ -27,6 +29,7 @@ public final class CanopyBlocks {
     public static final int OPEN = 2;
     public static final int CAP = 3;
     public static final int BODY = 4;
+    public static final int FENCE = 5;
     private static final int UNKNOWN = 0;
 
     private static byte[] table = new byte[0];
@@ -38,7 +41,7 @@ public final class CanopyBlocks {
         table = new byte[0];
     }
 
-    /** {@link #STOP}, {@link #OPEN}, {@link #CAP} or {@link #BODY}. */
+    /** {@link #STOP}, {@link #OPEN}, {@link #CAP}, {@link #BODY} or {@link #FENCE}. */
     public static int of(BlockState state) {
         int id = Block.getId(state);
         if (id < 0 || (id == 0 && !state.isAir())) {
@@ -70,11 +73,41 @@ public final class CanopyBlocks {
             if (block instanceof LeavesBlock || block instanceof HugeMushroomBlock || state.is(BlockTags.LEAVES)) {
                 return CAP;
             }
+            if (state.getFluidState().isEmpty() && fence(state, block)) {
+                return FENCE;
+            }
             // Heightmap.Types.MOTION_BLOCKING's rule: what the rain top already stops at.
             return state.blocksMotion() || !state.getFluidState().isEmpty() ? STOP : OPEN;
         } catch (RuntimeException e) {
             return STOP;
         }
+    }
+
+    private static boolean fence(BlockState state, Block block) {
+        // Glass panes are iron bars by class, and closed by nature.
+        return state.is(BlockTags.FENCES) || state.is(BlockTags.FENCE_GATES)
+                || block instanceof net.minecraft.world.level.block.FenceBlock
+                || block instanceof net.minecraft.world.level.block.FenceGateBlock
+                || block instanceof net.minecraft.world.level.block.ChainBlock
+                || block == Blocks.IRON_BARS;
+    }
+
+    /**
+     * Blocks from {@code topY} down to where wind is stopped too (0.17.11), 0 unless the block there is a {@link #FENCE}.
+     * Fences and open blocks (air under a hanging fence) are passed until anything else. {@code topY} is where rain stops
+     * under a canopy. 0 as well when nothing is found within {@code maxDepth}. Pure, for tests.
+     */
+    public static int windDepth(int topY, int bottomY, int maxDepth, java.util.function.IntUnaryOperator kindAt) {
+        if (topY < bottomY || kindAt.applyAsInt(topY) != FENCE) {
+            return 0;
+        }
+        for (int y = topY - 1; y >= bottomY && topY - y <= maxDepth; y--) {
+            int kind = kindAt.applyAsInt(y);
+            if (kind != FENCE && kind != OPEN) {
+                return topY - y;
+            }
+        }
+        return 0;
     }
 
     /**
@@ -89,7 +122,8 @@ public final class CanopyBlocks {
             return 0;
         }
         for (int y = topY - 1; y >= bottomY && topY - y <= maxDepth; y--) {
-            if (kindAt.applyAsInt(y) == STOP) {
+            int kind = kindAt.applyAsInt(y);
+            if (kind == STOP || kind == FENCE) {
                 return topY - y;
             }
         }

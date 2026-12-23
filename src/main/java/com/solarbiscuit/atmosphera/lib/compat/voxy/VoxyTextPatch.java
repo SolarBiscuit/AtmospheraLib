@@ -47,9 +47,10 @@ public final class VoxyTextPatch {
 
     /** Why {@link #patch} returned null for this source (for the log), or null when it would patch. */
     public static String problem(String id, String source) {
-        if (!source.contains(MAIN)) return "no '" + MAIN + "'";
+        int main = source.indexOf(MAIN);
+        if (main < 0) return "no '" + MAIN + "'";
         if (VERTEX_ID.equals(id)) {
-            if (!POSITION.matcher(source).find()) return "no gl_Position statement";
+            if (!POSITION.matcher(source).find(main)) return "no gl_Position statement in main"; // 0.18.0 (COMPAT-018)
             if (!source.contains("QuadData quad;") || !source.contains("cornerId")) return "no QuadData quad / cornerId in main";
             if (!source.contains("quad.basePoint")) return "QuadData has no basePoint";
         } else {
@@ -129,11 +130,12 @@ public final class VoxyTextPatch {
                         voxyTpV.light = %s;
                         voxyTpV.lodScale = quad.lodScale;
                         voxyTpV.lodLevel = uint(round(log2(max(quad.lodScale, 1.0))));
-                        voxyTpV.voxelFracY = clamp((voxyTpCorner.y - quad.basePoint.y) / quad.lodScale, 0.0, 1.0);
+                        voxyTpV.voxelFracY = clamp((voxyTpCorner.y - quad.basePoint.y) / max(quad.lodScale, 1e-3), 0.0, 1.0);
                         voxyTpV.blocksPerPixel = 0.0;
                         voxyExt_vertex(voxyTpV);
                         float voxyTpLength = length(voxyTpV.offset);
-                        vec3 voxyTpOffset = voxyTpLength > 0.25 ? voxyTpV.offset * (0.25 / voxyTpLength) : voxyTpV.offset;
+                        vec3 voxyTpOffset = voxyTpLength > 0.25 ? voxyTpV.offset * (0.25 / voxyTpLength)
+                                : voxyTpLength >= 0.0 ? voxyTpV.offset : vec3(0.0);
                         gl_Position += MVP * vec4(voxyTpOffset, 0.0);
                         voxyTpFlat = uvec2(voxyTpV.material, (voxyTpV.light & 0xFFu) << 16u | (voxyTpV.face & 7u) << 24u);
                         voxyTpVary = voxyTpV.vary;
@@ -208,7 +210,9 @@ public final class VoxyTextPatch {
         //Replace the write itself, so the value expression is evaluated once, in its original place
         String out = source.substring(0, write.start()) + hook + source.substring(write.end());
         int main = out.indexOf(MAIN);
-        String geo = "\n#ifndef PATCHED_SHADER\n    vec3 voxyTpGeo = normalize(cross(dFdx(voxyTpRelPos), dFdy(voxyTpRelPos)));//AtmospheraLib, before any discard\n#endif\n";
+        String geo = "\n#ifndef PATCHED_SHADER\n    vec3 voxyTpGeo = cross(dFdx(voxyTpRelPos), dFdy(voxyTpRelPos));//AtmospheraLib, before any discard\n"
+                + "    float voxyTpGeo2 = dot(voxyTpGeo, voxyTpGeo);\n"
+                + "    voxyTpGeo = voxyTpGeo2 > 1e-30 ? voxyTpGeo * inversesqrt(voxyTpGeo2) : vec3(0.0, 1.0, 0.0);\n#endif\n";
         out = out.substring(0, main + MAIN.length()) + geo + out.substring(main + MAIN.length());
         return out.substring(0, main) + header(source, ext, false) + out.substring(main);
     }

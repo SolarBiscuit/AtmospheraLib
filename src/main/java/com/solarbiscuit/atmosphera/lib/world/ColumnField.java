@@ -36,7 +36,8 @@ import java.util.Arrays;
  *       above the top caster, h its surface height in sixteenths.</li>
  *   <li><b>B, rain top:</b> {@code (y - minY) * 16} with y the MOTION_BLOCKING heightmap (where rain stops), 0 when
  *       the column is not known.</li>
- *   <li><b>A, flags:</b> bit 0 = the top caster is leaves; bits 8-15 (0.17.8) = the canopy depth, in blocks from the
+ *   <li><b>A, flags:</b> bit 0 = the top caster is leaves; bits 1-7 (0.17.11) = the fence depth, in blocks from where
+ *       rain stops under a canopy down past fences, gates and bars to what stops wind too; bits 8-15 (0.17.8) = the canopy depth, in blocks from the
  *       rain top down to where rain stops under a tree canopy or huge mushroom ({@link CanopyBlocks}), 0 when the rain
  *       top is not a canopy. Readers of bit 0 must mask it ({@code mod(a, 2.0)}).</li>
  * </ul>
@@ -61,6 +62,9 @@ public final class ColumnField {
     public static final int FLAG_LEAVES = 1;
     /** Bits 8-15 of the flags hold the canopy depth (0.17.8). */
     public static final int CANOPY_SHIFT = 8;
+    /** Bits 1-7 hold the fence depth (0.17.11). */
+    private static final int FENCE_SHIFT = 1;
+    private static final int FENCE_MASK = 0x7F;
     /** Deepest canopy walked (the tallest vanilla trees are about 30 blocks); deeper columns keep their rain top. */
     private static final int MAX_CANOPY = 64;
 
@@ -92,6 +96,7 @@ public final class ColumnField {
 
     /** Consumers (by identity), the size each asked for and the frame it last asked; arrays, so nothing allocates. */
     private static final int MAX_USERS = 8;
+    private static boolean warnedUsers;
     private static final Object[] USER = new Object[MAX_USERS];
     private static final int[] USER_SIZE = new int[MAX_USERS];
     private static final long[] USER_FRAME = new long[MAX_USERS];
@@ -113,6 +118,9 @@ public final class ColumnField {
         if (com.solarbiscuit.atmosphera.lib.client.AtmosClient.leaving(current)) {
             return;
         }
+        if (size < 16 || size > 4096 || Integer.bitCount(size) != 1) {
+            throw new IllegalArgumentException("column field size " + size + " (a power of two, 256 to 1024)");
+        }
         long frame = com.solarbiscuit.atmosphera.lib.client.AtmosClient.frame();
         int slot = -1;
         for (int i = 0; i < users; i++) {
@@ -123,6 +131,10 @@ public final class ColumnField {
         }
         if (slot < 0) {
             if (users == MAX_USERS) {
+                if (!warnedUsers) {
+                    warnedUsers = true;
+                    AtmospheraLib.LOGGER.warn("Column field: {} is one user too many ({} at most); it gets no data", owner, MAX_USERS);
+                }
                 return;
             }
             slot = users++;
@@ -256,6 +268,19 @@ public final class ColumnField {
      */
     public static int canopyDepth(int x, int z) {
         return flags(x, z) >>> CANOPY_SHIFT;
+    }
+
+    /**
+     * World y of what stops wind at a column (0.17.11): the rain top under canopies and past fences, gates and bars; the
+     * lowest float when the column is unknown.
+     */
+    public static float windTop(int x, int z) {
+        int raw = rainRaw(x, z);
+        if (raw == 0) {
+            return -Float.MAX_VALUE;
+        }
+        int f = flags(x, z);
+        return top(raw - 16 * ((f >>> CANOPY_SHIFT) + (f >>> FENCE_SHIFT & FENCE_MASK)));
     }
 
     /** World y of a raw value (caster or water top: block y plus its height). */
@@ -412,8 +437,9 @@ public final class ColumnField {
      * A block changed on the client (already set). The top caster usually needs no walk (O(1)); water, rain and flags
      * of the column are refreshed with it.
      */
-    public static void onBlockChanged(BlockPos pos, BlockState state) {
-        if (caster == null) {
+    public static void onBlockChanged(ClientLevel source, BlockPos pos, BlockState state) {
+        // 0.18.0 (WMS-006, MIXOPT-013): another mod's own client level (a preview, a ship) is not the world in the window
+        if (caster == null || source != level || !com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread()) {
             return;
         }
         int x = pos.getX();
@@ -504,8 +530,8 @@ public final class ColumnField {
     }
 
     /**
-     * 0.17.8: the canopy depth into the flags' high byte (the leaves bit kept). One block read per column; the walk
-     * down runs only where the rain top is leaves or a mushroom cap. Call after the rain top and flags are set.
+     * 0.17.8: the canopy depth into the flags' high byte, and 0.17.11 the fence depth into bits 1-7 (the leaves bit kept).
+     * One or two block reads per column; the walks down run only where the rain top is leaves, a mushroom cap or a fence. Call after the rain top and flags are set.
      */
     private static void setCanopy(LevelChunk chunk, int x, int z, int index) {
         int topY = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x & 15, z & 15);
@@ -513,8 +539,9 @@ public final class ColumnField {
         canopyX = x;
         canopyZ = z;
         int depth = CanopyBlocks.canopyDepth(topY, minY, MAX_CANOPY, CANOPY_KIND);
+        int fences = CanopyBlocks.windDepth(topY - depth, minY, MAX_CANOPY, CANOPY_KIND);
         canopyChunk = null;
-        flags[index] = (short) ((flags[index] & 0xFF) | (Math.min(depth, 0xFF) << CANOPY_SHIFT));
+        flags[index] = (short) ((flags[index] & FLAG_LEAVES) | (fences << FENCE_SHIFT) | (Math.min(depth, 0xFF) << CANOPY_SHIFT));
     }
 
     /** The column setCanopy walks, in fields so the walk allocates nothing. */
@@ -642,19 +669,9 @@ public final class ColumnField {
     // ---- GPU ------------------------------------------------------------------------------------------------------
 
     private static void createTexture() {
-        texture = GpuResources.texture("Atmosphera column field");
-        int previousUnit = AtmosGl.getInteger(GL13C.GL_ACTIVE_TEXTURE);
-        GL13C.glActiveTexture(GL13C.GL_TEXTURE15);
-        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, texture);
-        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
-        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
-        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, GL11C.GL_REPEAT);
-        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, GL11C.GL_REPEAT);
-        GlCalls.texImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA16, n, n, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT,
-                (ShortBuffer) null);
-        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, 0);
-        GL13C.glActiveTexture(previousUnit);
-        GpuResources.textureBytes(texture, (long) n * n * 8);
+        // 0.18.0: the lib's own helper, which puts unit 15's texture back
+        texture = com.solarbiscuit.atmosphera.lib.gpu.Textures.create2D("Atmosphera column field", n, n, GL11C.GL_RGBA16,
+                GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT, GL11C.GL_NEAREST, GL11C.GL_REPEAT);
         fullUpload = true;
     }
 
@@ -665,11 +682,6 @@ public final class ColumnField {
         Uploads.begin(2);
         try {
             if (fullUpload) {
-                fullUpload = false;
-                for (int i = 0; i < DIRTY.size(); i++) {
-                    slotDirty[DIRTY.getInt(i)] = false;
-                }
-                DIRTY.clear();
                 if (fullStaging == null) {
                     fullStaging = NativeMemory.allocShort(n * n * 4);
                 }
@@ -682,11 +694,16 @@ public final class ColumnField {
                 // 0.15.0: freed at once (8 MB at 1024x1024, and full uploads are rare: a new size, level or reset).
                 NativeMemory.free(fullStaging);
                 fullStaging = null;
+                // 0.18.0 (WMS-005): done only once the driver has it
+                fullUpload = false;
+                for (int i = 0; i < DIRTY.size(); i++) {
+                    slotDirty[DIRTY.getInt(i)] = false;
+                }
+                DIRTY.clear();
             } else {
                 int count = Math.min(DIRTY.size(), MAX_TILE_UPLOADS);
                 for (int i = 0; i < count; i++) {
-                    int slot = DIRTY.getInt(DIRTY.size() - 1 - i);
-                    slotDirty[slot] = false;
+                    int slot = DIRTY.getInt(DIRTY.size() - 1);
                     int sx = slot % tiles;
                     int sz = slot / tiles;
                     staging.clear();
@@ -699,12 +716,17 @@ public final class ColumnField {
                     }
                     staging.flip();
                     AtmosGl.texSubImage2D(15, texture, sx * 16, sz * 16, 16, 16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT, staging);
+                    slotDirty[slot] = false;
+                    DIRTY.size(DIRTY.size() - 1);
                 }
-                DIRTY.size(DIRTY.size() - count);
             }
             uploads++;
         } finally {
             Uploads.end();
+            if (fullStaging != null) {
+                NativeMemory.free(fullStaging); // the upload failed
+                fullStaging = null;
+            }
         }
     }
 

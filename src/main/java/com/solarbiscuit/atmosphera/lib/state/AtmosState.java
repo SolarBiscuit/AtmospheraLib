@@ -123,6 +123,12 @@ public final class AtmosState {
         return sceneColor;
     }
 
+    /** 0.18.0: whether a shader pack was in use at the last look (every second, and at each renderer reload). Any thread. */
+    public static boolean packActive() {
+        OverlapGuard.Environment env = current.env;
+        return env != null && env.pack().active();
+    }
+
     public OverlapGuard.Environment env() {
         return env;
     }
@@ -171,7 +177,7 @@ public final class AtmosState {
         } else if (tickCount % 20 == 0 && current != EMPTY) {
             OverlapGuard.Environment env = OverlapGuard.Environment.probe();
             if (AtmosConfig.pollFiles() || !env.sameAs(current.env)) {
-                refresh(false);
+                refresh(false, env);
             }
         }
     }
@@ -186,13 +192,44 @@ public final class AtmosState {
      * recreate its programs anyway, so only the snapshot must be current before the first new mesh is built.
      */
     public static void beforeRendererReload() {
+        if (publishing) {
+            return; // 0.18.0 (MIXOPT-014): our own allChanged() below, or a listener's: the snapshot is already published
+        }
         refresh(true);
     }
 
-    private static synchronized void refresh(boolean reloadPending) {
+    /**
+     * 0.18.0 (CORE-009): true while a new snapshot's listeners run and its tier is applied. They run without the lock (a
+     * listener may wait for another thread), so a refresh asked for meanwhile waits for the next tick.
+     */
+    private static volatile boolean publishing;
+
+    /** What {@link #publish} found: the new snapshot, the tier to apply and the mods switched on or off. */
+    private record Published(AtmosState state, ChangeTier tier, List<String> toggled) {
+    }
+
+    private static void refresh(boolean reloadPending) {
+        refresh(reloadPending, null);
+    }
+
+    private static void refresh(boolean reloadPending, OverlapGuard.Environment probed) {
+        if (publishing) {
+            refreshRequested = true;
+            return;
+        }
+        Published published = publish(probed != null ? probed : OverlapGuard.Environment.probe());
+        publishing = true;
+        try {
+            apply(published, reloadPending);
+        } finally {
+            publishing = false;
+        }
+    }
+
+    /** Works out the new snapshot and publishes it. */
+    private static synchronized Published publish(OverlapGuard.Environment env) {
         List<AtmosFeature> features = FeatureRegistry.all();
         List<String> toggled = com.solarbiscuit.atmosphera.lib.feature.AtmosModules.update(); // 0.15.0: whole mods
-        OverlapGuard.Environment env = OverlapGuard.Environment.probe();
         boolean[] active = new boolean[features.size()];
         String[] reasons = new String[features.size()];
         List<BlockMeshHook> blocks = new ArrayList<>();
@@ -251,23 +288,30 @@ public final class AtmosState {
             tier = null; // first snapshot: nothing has been built with an older one
         }
         current = next;
+        return new Published(next, tier == null ? ChangeTier.LIVE : tier, toggled);
+    }
 
-        ChangeTier applied = tier == null ? ChangeTier.LIVE : tier;
+    /** Tells the listeners, then recompiles or rebuilds as the change needs. Render thread, no lock held. */
+    private static void apply(Published published, boolean reloadPending) {
+        ChangeTier applied = published.tier;
         for (Listener listener : LISTENERS) {
             try {
-                listener.onRefresh(next, applied);
-            } catch (RuntimeException e) {
+                listener.onRefresh(published.state, applied);
+            } catch (RuntimeException | LinkageError e) {
                 AtmospheraLib.LOGGER.error("Atmosphera refresh listener failed", e);
             }
         }
-        com.solarbiscuit.atmosphera.lib.feature.AtmosModules.fire(toggled);
+        com.solarbiscuit.atmosphera.lib.feature.AtmosModules.fire(published.toggled);
         if (reloadPending || applied == ChangeTier.LIVE) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (applied == ChangeTier.REMESH && mc.levelRenderer != null && mc.level != null) {
-            AtmospheraLib.LOGGER.info("Atmosphera settings changed: rebuilding chunks.");
-            mc.levelRenderer.allChanged();
+        if (applied == ChangeTier.REMESH) {
+            // 0.18.0 (CORE-024): without a level there is nothing to rebuild; the next world builds everything anyway
+            if (mc.levelRenderer != null && mc.level != null) {
+                AtmospheraLib.LOGGER.info("Atmosphera settings changed: rebuilding chunks.");
+                mc.levelRenderer.allChanged();
+            }
         } else {
             AtmospheraLib.LOGGER.info("Atmosphera settings changed: recompiling terrain shaders.");
             com.solarbiscuit.atmosphera.lib.gpu.ProgramCache.recompileAll();

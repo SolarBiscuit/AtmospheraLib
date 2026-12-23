@@ -49,6 +49,25 @@ class FrameUniformsTest {
         }
     }
 
+    /** 0.19.0: within a frame a slot is sent only when its value changed, and only that slot's. */
+    @Test
+    void onlyAChangedSlotIsSent() {
+        float[] sent = new float[12];
+        assertFalse(FrameUniforms.take(sent, 1, new float[4]), "zeros are there already");
+        assertTrue(FrameUniforms.take(sent, 1, new float[] {1f, 2f, 3f, 4f}));
+        assertFalse(FrameUniforms.take(sent, 1, new float[] {1f, 2f, 3f, 4f}));
+        assertTrue(FrameUniforms.take(sent, 1, new float[] {1f, 2f, 3f, 5f}));
+        assertTrue(FrameUniforms.take(sent, 2, new float[] {Float.NaN, 0f, 0f, 0f}));
+        assertFalse(FrameUniforms.take(sent, 2, new float[] {Float.NaN, 0f, 0f, 0f}), "a NaN would be sent in every pass");
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new float[] {0f, 0f, 0f, 0f, 1f, 2f, 3f, 5f, Float.NaN, 0f, 0f, 0f}, sent);
+    }
+
+    @Test
+    void aSlotIsFoundByName() {
+        assertTrue(FrameUniforms.hasSlot("torrente_Absorb"), "Lumis asks for it");
+        assertFalse(FrameUniforms.hasSlot("torrente_Abs"));
+    }
+
     @Test
     void blockFitsEveryDriver() {
         List<Member> members = parse(FrameUniforms.glslBlock());

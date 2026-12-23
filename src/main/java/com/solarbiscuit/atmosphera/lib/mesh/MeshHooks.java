@@ -24,12 +24,14 @@ public final class MeshHooks {
 
     /** The feature must declare {@link AtmosFeature.Uses#MESH_BITS} (and LIGHT_BITS if it writes light bits). */
     public static synchronized void registerBlock(AtmosFeature feature, BlockMeshHook hook) {
+        java.util.Objects.requireNonNull(hook, "hook");
         requireMesh(feature);
         BLOCK.add(new BlockEntry(feature, hook));
         blockView = List.copyOf(BLOCK);
     }
 
     public static synchronized void registerFluid(AtmosFeature feature, FluidMeshHook hook) {
+        java.util.Objects.requireNonNull(hook, "hook");
         requireMesh(feature);
         FLUID.add(new FluidEntry(feature, hook));
         fluidView = List.copyOf(FLUID);

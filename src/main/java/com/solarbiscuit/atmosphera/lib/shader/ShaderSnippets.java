@@ -34,6 +34,8 @@ public final class ShaderSnippets {
         if (frozen) {
             throw new IllegalStateException("Atmosphera shader snippets must be registered during mod construction");
         }
+        java.util.Objects.requireNonNull(hook, "hook");
+        java.util.Objects.requireNonNull(code, "code");
         if (!feature.uses(AtmosFeature.Uses.TERRAIN_SHADER)) {
             throw new IllegalArgumentException(feature.id() + " registers a shader snippet but does not declare Uses.TERRAIN_SHADER");
         }
@@ -169,12 +171,9 @@ public final class ShaderSnippets {
     }
 
     private static java.util.Set<AtmosFeature> featuresAt(int mask) {
-        java.util.Set<AtmosFeature>[] cache = featureSets;
-        if (cache != null) {
-            java.util.Set<AtmosFeature> set = cache[mask];
-            if (set != null) {
-                return set;
-            }
+        java.util.Set<AtmosFeature> known = FEATURE_SETS.get(mask);
+        if (known != null) {
+            return known;
         }
         synchronized (ShaderSnippets.class) {
             java.util.Set<AtmosFeature> out = new java.util.LinkedHashSet<>();
@@ -185,18 +184,17 @@ public final class ShaderSnippets {
             }
             java.util.Set<AtmosFeature> set = java.util.Collections.unmodifiableSet(out);
             if (frozen) {
-                if (featureSets == null) {
-                    @SuppressWarnings("unchecked")
-                    java.util.Set<AtmosFeature>[] made = new java.util.Set[1 << ShaderHook.values().length];
-                    featureSets = made;
-                }
-                // a benign race: another thread may store an equal set for the same mask
-                featureSets[mask] = set;
+                FEATURE_SETS.put(mask, set);
             }
             return set;
         }
     }
 
-    /** 0.14.0: {@link #featuresAt} per hook mask once frozen (the snippet list no longer changes). */
-    private static volatile java.util.Set<AtmosFeature>[] featureSets;
+    /**
+     * 0.14.0: {@link #featuresAt} per hook mask once frozen (the snippet list no longer changes). 0.18.0 (WMS-004): a map
+     * other threads may read (the sets were handed over through a plain array); keys up to 127 are cached Integers, so
+     * the LOD masks allocate nothing that lasts.
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, java.util.Set<AtmosFeature>> FEATURE_SETS =
+            new java.util.concurrent.ConcurrentHashMap<>();
 }

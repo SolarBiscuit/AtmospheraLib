@@ -38,7 +38,25 @@ public final class GpuTimers {
         if (enabled && !value) {
             deleteAll();
         }
-        enabled = value;
+        enabled = value && available();
+    }
+
+    private static int available = -1;
+
+    /** 0.18.0 (GPU-020): timestamp queries came with GL 3.3; Minecraft asks for 3.2. */
+    private static boolean available() {
+        if (available < 0) {
+            try {
+                var caps = org.lwjgl.opengl.GL.getCapabilities();
+                available = caps.OpenGL33 || caps.GL_ARB_timer_query ? 1 : 0;
+            } catch (IllegalStateException noContext) {
+                return false;
+            }
+            if (available == 0) {
+                AtmospheraLib.LOGGER.warn("This OpenGL driver has no timer queries (GL 3.3): no GPU times.");
+            }
+        }
+        return available == 1;
     }
 
     public static boolean isEnabled() {
@@ -159,8 +177,8 @@ public final class GpuTimers {
         void mark(int which) {
             int slot = (int) (frame % RING);
             if (which == 0) {
-                if (issuedFrame[slot] == frame) {
-                    return; // one measurement per frame per section
+                if (issuedFrame[slot] >= 0) {
+                    return; // one measurement per frame per section; 0.18.0 (GPU-021): or the GPU is still at the last one
                 }
                 issuedFrame[slot] = frame;
                 ended[slot] = false;
@@ -189,7 +207,7 @@ public final class GpuTimers {
                 }
                 long t0 = GL33C.glGetQueryObjecti64(start, GL15C.GL_QUERY_RESULT);
                 long t1 = GL33C.glGetQueryObjecti64(end, GL15C.GL_QUERY_RESULT);
-                if (t1 >= t0) {
+                if (t1 - t0 >= 0) { // right across a wrap of the counter too
                     totalNanos += t1 - t0;
                     frames++;
                 }

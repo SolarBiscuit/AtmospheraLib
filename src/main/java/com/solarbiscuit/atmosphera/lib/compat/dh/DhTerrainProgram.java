@@ -79,8 +79,6 @@ public final class DhTerrainProgram implements IDhApiShaderProgram {
     private static volatile boolean passTransparent;
     private static volatile boolean passPending;
     private static volatile boolean passHooked;
-    private long lastPackCheck;
-    private boolean packActive;
 
     private DhTerrainProgram() {
     }
@@ -177,12 +175,7 @@ public final class DhTerrainProgram implements IDhApiShaderProgram {
             status = "off (dh_terrain_program = false)";
             return false;
         }
-        long now = System.nanoTime();
-        if (now - lastPackCheck > 1_000_000_000L) {
-            lastPackCheck = now;
-            packActive = ShaderPackState.probe().active();
-        }
-        if (packActive) {
+        if (AtmosState.packActive()) {
             status = "off (shader pack)";
             return false;
         }
@@ -264,7 +257,14 @@ public final class DhTerrainProgram implements IDhApiShaderProgram {
 
     @Override
     public void free() {
+        // 0.18.0 (COMPAT-020): a bind after this decides and builds anew; it used the programs just freed
+        endTimer();
         freePrograms();
+        active = false;
+        delegate = null;
+        decidedFrame = Long.MIN_VALUE;
+        beforeFrame = Long.MIN_VALUE;
+        builtSignature = Long.MIN_VALUE;
     }
 
     /**
@@ -287,9 +287,12 @@ public final class DhTerrainProgram implements IDhApiShaderProgram {
         if (frame != decidedFrame) {
             decidedFrame = frame;
             active = decide();
-            if (!active && defaultLookupFailed && opaque != null) {
-                // no DH program to fall back on: the family's shading is the only way to draw
+            IDhApiShaderProgram own = active ? null : dhDefault();
+            if (!active && own == null && opaque != null) {
+                // No DH program to fall back on: the family's shading is the only way to draw. 0.18.0 (COMPAT-007): found out
+                // before the frame's first buffer (that frame had no LODs), and atmos_Lod says that it draws
                 active = true;
+                activeFrame = frame;
             }
             if (passHooked) {
                 // DH's set-up comes before the frame's first pass, the opaque one
@@ -300,7 +303,7 @@ public final class DhTerrainProgram implements IDhApiShaderProgram {
             } else {
                 current = null;
                 endTimer();
-                delegate = dhDefault();
+                delegate = own;
             }
         }
         if (!active) {

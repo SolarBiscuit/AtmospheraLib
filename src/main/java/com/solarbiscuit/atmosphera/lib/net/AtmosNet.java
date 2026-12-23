@@ -54,7 +54,10 @@ public final class AtmosNet {
 
     /** Whether this player's client has the library (and so receives its packets). */
     public static boolean reaches(ServerPlayer player) {
-        return player.connection != null && CHANNEL.isRemotePresent(player.connection.connection);
+        // 0.18.0 (CORE-017): a fake player (machines of other mods) has no real connection behind it
+        return player.connection != null && player.connection.connection != null
+                && player.connection.connection.channel() != null
+                && CHANNEL.isRemotePresent(player.connection.connection);
     }
 
     /** Both sides, from the library's constructor. */
@@ -114,9 +117,9 @@ public final class AtmosNet {
     /**
      * Runs a received packet's work on the main thread, and only while its connection is still open (0.10.3). Before,
      * handlers wrote on the network thread, so a packet decoded just before logout could fill the client's maps again
-     * after the logout cleared them.
+     * after the logout cleared them. Public since 0.18.0, for the mods' own packets.
      */
-    static void onMainThread(Supplier<NetworkEvent.Context> ctx, Runnable work) {
+    public static void onMainThread(Supplier<NetworkEvent.Context> ctx, Runnable work) {
         NetworkEvent.Context context = ctx.get();
         net.minecraft.network.Connection connection = context.getNetworkManager();
         context.enqueueWork(() -> {
@@ -149,10 +152,10 @@ public final class AtmosNet {
         static void encode(WeatherMessage m, FriendlyByteBuf buf) {
             buf.writeResourceLocation(m.dimension.location());
             Weather.State s = m.state;
-            buf.writeByte(s.type().ordinal());
+            buf.writeByte(s.type().id());
             buf.writeFloat(s.intensity());
             buf.writeFloat(s.windFactor());
-            buf.writeByte(s.next().ordinal());
+            buf.writeByte(s.next().id());
             buf.writeFloat(s.nextIntensity());
             buf.writeLong(s.changeAt());
             buf.writeLong(s.seed());
@@ -180,10 +183,10 @@ public final class AtmosNet {
             if (dimension == null) {
                 throw new DecoderException("Atmosphera weather: bad dimension id");
             }
-            Weather.Type type = Weather.Type.byOrdinal(buf.readByte());
+            Weather.Type type = Weather.Type.byId(buf.readByte());
             float intensity = unit(buf.readFloat(), 0f);
             float windFactor = finite(buf.readFloat(), 1f, 0f, 4f);
-            Weather.Type next = Weather.Type.byOrdinal(buf.readByte());
+            Weather.Type next = Weather.Type.byId(buf.readByte());
             float nextIntensity = unit(buf.readFloat(), 0f);
             long changeAt = buf.readLong();
             long seed = buf.readLong();

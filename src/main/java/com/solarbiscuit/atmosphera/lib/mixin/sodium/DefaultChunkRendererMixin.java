@@ -23,9 +23,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = DefaultChunkRenderer.class, remap = false)
 public abstract class DefaultChunkRendererMixin {
+    /** 0.18.0 (MIXOPT-007): this pass's timer was begun: the shaders are first patched inside the first pass. */
+    @org.spongepowered.asm.mixin.Unique
+    private boolean atmos$timed;
+
     @Inject(method = "render", at = @At("HEAD"))
     private void atmos$beforePass(ChunkRenderMatrices matrices, CommandList commandList, ChunkRenderListIterable renderLists,
                                   TerrainRenderPass pass, CameraTransform camera, CallbackInfo ci) {
+        this.atmos$timed = false;
         if (!ShaderPatcher.isPatching()) {
             return;
         }
@@ -56,6 +61,7 @@ public abstract class DefaultChunkRendererMixin {
             AtmosClient.runBeforeTranslucent(matrices.projection(), matrices.modelView());
             // GPU time of Xenon's translucent terrain (water, glass) for A/Bs of translucent snippets (0.5.0).
             com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.begin("terrain_translucent");
+            this.atmos$timed = true;
         }
         if (AtmosClient.stopped()) {
             return; // 0.17.9 (MIXOPT-008): no UBO or timer after shutdown
@@ -65,15 +71,17 @@ public abstract class DefaultChunkRendererMixin {
             // 0.11.8: GPU time of the opaque passes (terrain snippets such as Lumis's occupancy walk shade here). One
             // section per pass kind, as GpuTimers keeps one measurement per section per frame.
             com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.begin(atmos$opaqueSection(pass));
+            this.atmos$timed = true;
         }
     }
 
     @Inject(method = "render", at = @At("RETURN"))
     private void atmos$afterPass(ChunkRenderMatrices matrices, CommandList commandList, ChunkRenderListIterable renderLists,
                                  TerrainRenderPass pass, CameraTransform camera, CallbackInfo ci) {
-        if (!ShaderPatcher.isPatching() || AtmosClient.stopped()) {
+        if (!this.atmos$timed || AtmosClient.stopped()) {
             return;
         }
+        this.atmos$timed = false;
         com.solarbiscuit.atmosphera.lib.gpu.GpuTimers.end(pass.isReverseOrder() ? "terrain_translucent" : atmos$opaqueSection(pass));
     }
 

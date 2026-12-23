@@ -52,7 +52,7 @@ public final class SunSource {
             try {
                 boolean drawn = (boolean) nuitDirection.invokeExact(OUT);
                 float len = (float) Math.sqrt(OUT[0] * OUT[0] + OUT[1] * OUT[1] + OUT[2] * OUT[2]);
-                if (drawn && len > 0.5f) {
+                if (drawn && len > 0.5f && len < 1e6f) {
                     dirX = OUT[0] / len;
                     dirY = OUT[1] / len;
                     dirZ = OUT[2] / len;

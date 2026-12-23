@@ -106,6 +106,7 @@ public final class RenderTargets {
         int compare = 0;
         int previousUnit = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE15);
+        int previous15 = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D); // 0.18.0 (GPU-015): a terrain sampler may live here
         if (color != 0) {
             GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, color);
             width = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_WIDTH);
@@ -116,7 +117,7 @@ public final class RenderTargets {
             depthFormat = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_INTERNAL_FORMAT);
             compare = GL11C.glGetTexParameteri(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_MODE);
         }
-        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, 0);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, previous15);
         GL13C.glActiveTexture(previousUnit);
 
         cached = new Scene(fbo, depth, color, width, height, fbo == main.frameBufferId);
@@ -158,6 +159,7 @@ public final class RenderTargets {
             if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
                 AtmospheraLib.LOGGER.warn("Scene colour framebuffer incomplete: 0x{}", Integer.toHexString(status));
                 colorFboTexture = 0;
+                GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, scene.framebuffer()); // 0.18.0 (GPU-016): as documented
                 return false;
             }
         }
@@ -169,7 +171,7 @@ public final class RenderTargets {
         return GL30C.glGetFramebufferAttachmentParameteri(GL30C.GL_READ_FRAMEBUFFER, attachment, parameter);
     }
 
-    static void deleteShared() {
+    public static void deleteShared() {
         if (colorFbo != 0) {
             GpuResources.deleteFramebuffer(colorFbo);
             colorFbo = 0;
@@ -273,7 +275,7 @@ public final class RenderTargets {
                 // 0.11.1: incomplete at this size before; try again only when the size changes.
                 return false;
             }
-            release();
+            free();
             width = w;
             height = h;
             // 0.11.0: the shared allocation (Textures), which this method held privately.
@@ -282,12 +284,16 @@ public final class RenderTargets {
                     GL13C.GL_CLAMP_TO_EDGE);
             framebuffer = Textures.framebuffer(owner, texture);
             if (framebuffer == 0) {
-                release();
+                free();
                 failedWidth = w;
                 failedHeight = h;
                 return false;
             }
             return true;
+        }
+
+        private void forgetFailure() {
+            failedWidth = failedHeight = -1;
         }
 
         /** Binds the framebuffer (read and draw, see {@link #bindColorOnly}) and sets the viewport. */
@@ -308,7 +314,13 @@ public final class RenderTargets {
             return height;
         }
 
+        /** Frees the target; the next {@link #ensure} tries again, also at a size that failed before (0.18.0, GPU-017). */
         public void release() {
+            free();
+            forgetFailure();
+        }
+
+        private void free() {
             if (framebuffer != 0) {
                 GpuResources.deleteFramebuffer(framebuffer);
                 framebuffer = 0;

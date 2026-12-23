@@ -37,7 +37,8 @@ final class TextPatchVoxyBackend implements VoxyBridge.Backend {
 
     private final boolean material;
     private final Method parse;
-    private long verdictKey;
+    /** What the kept pair was made from: the texts themselves (0.18.0, COMPAT-036: was a 32-bit hash of them). */
+    private java.util.List<String> verdictKey;
     private String patchedVertex;
     private String patchedFragment;
     private String loggedProblem;
@@ -103,8 +104,13 @@ final class TextPatchVoxyBackend implements VoxyBridge.Backend {
         String vertex = VoxyTextPatch.VERTEX_ID.equals(id) ? source : (String) this.parse.invoke(null, VoxyTextPatch.VERTEX_ID);
         String fragment = VoxyTextPatch.FRAGMENT_ID.equals(id) ? source : (String) this.parse.invoke(null, VoxyTextPatch.FRAGMENT_ID);
         VoxyTextPatch.Extension ext = new VoxyTextPatch.Extension(VoxyHostGlsl.common(AtmosState.current()), vertexBody, fragmentBody);
-        long key = ((long) vertex.hashCode() * 31 + fragment.hashCode()) * 31 + (ext.common() + vertexBody + fragmentBody).hashCode();
-        if (key != this.verdictKey) {
+        java.util.List<String> key = java.util.List.of(vertex, fragment, ext.common(), vertexBody, fragmentBody);
+        if (!key.equals(this.verdictKey)) {
+            if (!com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread()) {
+                // 0.18.0 (COMPAT-008): the check compiles; a GL call without a context ends the game
+                logOnce("Voxy loads its shaders outside the render thread, where the patch cannot be checked");
+                return source;
+            }
             this.verdictKey = key;
             this.patchedVertex = null;
             this.patchedFragment = null;
@@ -146,15 +152,22 @@ final class TextPatchVoxyBackend implements VoxyBridge.Backend {
     }
 
     private static String withDefines(String source, String defines) {
-        int line = source.indexOf('\n');
+        int version = source.indexOf("#version");
+        int line = source.indexOf('\n', Math.max(version, 0));
+        if (line < 0) {
+            return source + "\n" + defines;
+        }
         return source.substring(0, line + 1) + defines + source.substring(line + 1);
     }
 
     private static String link(String vertex, String fragment) {
-        int vs = GL20C.glCreateShader(GL20C.GL_VERTEX_SHADER);
-        int fs = GL20C.glCreateShader(GL20C.GL_FRAGMENT_SHADER);
-        int program = GL20C.glCreateProgram();
+        int vs = 0;
+        int fs = 0;
+        int program = 0;
         try {
+            vs = GL20C.glCreateShader(GL20C.GL_VERTEX_SHADER);
+            fs = GL20C.glCreateShader(GL20C.GL_FRAGMENT_SHADER);
+            program = GL20C.glCreateProgram();
             GL20C.glShaderSource(vs, vertex);
             GL20C.glCompileShader(vs);
             if (GL20C.glGetShaderi(vs, GL20C.GL_COMPILE_STATUS) != GL11C.GL_TRUE) {

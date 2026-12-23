@@ -81,7 +81,7 @@ public final class LodTerrain {
 
     private static final LatestQueue<Report> REPORTS = new LatestQueue<>();
     /** 0.13.0: Distant Horizons cells (world y tops per cell), keyed by cell. */
-    private record Cell(int x, int z, short top, short water) {
+    private record Cell(int x, int z, short top, short water, int epoch) {
     }
 
     private static final LatestQueue<Cell> CELLS = new LatestQueue<>();
@@ -156,6 +156,14 @@ public final class LodTerrain {
         }
     }
 
+    /** 0.19.0: the game closes: the worker ends and the field is freed, whoever still holds it. Render thread. */
+    public static synchronized void shutdown() {
+        if (!USERS.isEmpty()) {
+            USERS.clear();
+            stop();
+        }
+    }
+
     /** NeoVoxy reports column tops (API 4) and someone holds the field. */
     public static boolean running() {
         return wanted && available();
@@ -219,8 +227,7 @@ public final class LodTerrain {
         Report report = cells > 32
                 ? new Report(lod, sx, sy, sz, cells, top == null ? null : top.clone(), water == null ? null : water.clone())
                 : new Report(lod, sx, sy, sz, cells, reduce(top, voxel, cells, baseY), reduce(water, voxel, cells, baseY));
-        REPORTS.offer((long) lod << 60 | ((long) sx & 0xFFFFF) << 40 | ((long) sy & 0xFFF) << 28
-                | ((long) sz & 0xFFFFFFF), report);
+        REPORTS.offer(com.solarbiscuit.atmosphera.lib.compat.lod.LodSectionKey.of(lod, sx, sy, sz), report);
     }
 
     private static short[] reduce(short[] in, int voxel, int cells, int baseY) {
@@ -238,10 +245,15 @@ public final class LodTerrain {
      * columns (Distant Horizons). Replaces what that source gave the cell before. Any thread.
      */
     public static void offerCell(int cellX, int cellZ, short top, short water) {
-        if (!wanted) {
+        offerCell(cellX, cellZ, top, water, epoch);
+    }
+
+    /** 0.18.0: like the other one, for a reader on its own thread: {@code epoch} is {@link #epoch} from before it read. */
+    public static void offerCell(int cellX, int cellZ, short top, short water, int epoch) {
+        if (!wanted || epoch != LodTerrain.epoch) {
             return;
         }
-        CELLS.offer((long) cellX << 32 | (cellZ & 0xFFFFFFFFL), new Cell(cellX, cellZ, top, water));
+        CELLS.offer((long) cellX << 32 | (cellZ & 0xFFFFFFFFL), new Cell(cellX, cellZ, top, water, epoch));
     }
 
     // ---- per frame -----------------------------------------------------------------------------------------------
@@ -304,6 +316,9 @@ public final class LodTerrain {
             Cell c = CELLS.poll();
             if (c == null) {
                 break;
+            }
+            if (c.epoch() != epoch) {
+                continue; // of a level that was left while the reader was at it
             }
             applied++;
             merge(c.x(), c.z(), c.top(), c.water(), (byte) 0, DH_SECTION);
@@ -440,8 +455,20 @@ public final class LodTerrain {
 
     // ---- lifecycle -----------------------------------------------------------------------------------------------
 
+    /** 0.18.0: counts the levels left, so that what a reader brings late is not taken for the next one's. */
+    private static volatile int epoch;
+
+    public static int epoch() {
+        return epoch;
+    }
+
     /** Level change or leave: forget every cell (users keep holding the field). Render thread. */
     public static synchronized void clear() {
+        com.solarbiscuit.atmosphera.lib.compat.dh.DhTerrainFeed.stop();
+        epoch++; // after the stop: a worker that reads the new number finds that it is no longer in charge
+        // 0.18.0: the texture still holds the level just left; shaders read "unknown" until the next upload
+        uploadedRevision = -1;
+        uploadedCellX = Integer.MIN_VALUE;
         REPORTS.clear();
         CELLS.clear();
         TILES.clear();
@@ -458,7 +485,6 @@ public final class LodTerrain {
 
     private static void stop() {
         wanted = false;
-        com.solarbiscuit.atmosphera.lib.compat.dh.DhTerrainFeed.stop();
         clear();
         window = null;
         if (texture != 0) {
@@ -470,8 +496,6 @@ public final class LodTerrain {
             upload = null;
         }
         textureWanted = false;
-        uploadedRevision = -1;
-        uploadedCellX = Integer.MIN_VALUE;
         rebuildWanted = false;
     }
 

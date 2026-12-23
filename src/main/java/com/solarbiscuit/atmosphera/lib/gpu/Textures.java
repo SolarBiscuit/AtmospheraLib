@@ -102,11 +102,13 @@ public final class Textures {
     /** Bytes per texel of an internal format (for the status line's memory estimate; 4 when unknown). */
     public static int bytesPerTexel(int internalFormat) {
         return switch (internalFormat) {
-            case GL30C.GL_R8 -> 1;
-            case GL30C.GL_RG8, GL30C.GL_R16F, GL30C.GL_R16 -> 2;
+            case GL30C.GL_R8, GL30C.GL_R8I, GL30C.GL_R8UI -> 1;
+            case GL30C.GL_RG8, GL30C.GL_RG8I, GL30C.GL_RG8UI, GL30C.GL_R16F, GL30C.GL_R16, GL30C.GL_R16I, GL30C.GL_R16UI,
+                 GL30C.GL_DEPTH_COMPONENT16 -> 2;
             case GL11C.GL_RGB8 -> 3;
-            case GL30C.GL_RGBA16F, GL30C.GL_RG32F, GL11C.GL_RGBA16 -> 8;
-            case GL30C.GL_RGBA32F -> 16;
+            case GL30C.GL_RGBA16F, GL30C.GL_RG32F, GL11C.GL_RGBA16, GL30C.GL_RGBA16I, GL30C.GL_RGBA16UI, GL30C.GL_RG32I,
+                 GL30C.GL_RG32UI, GL30C.GL_DEPTH32F_STENCIL8 -> 8;
+            case GL30C.GL_RGBA32F, GL30C.GL_RGBA32I, GL30C.GL_RGBA32UI -> 16;
             case GL30C.GL_RGB16F -> 6;
             case GL30C.GL_RGB32F -> 12;
             default -> 4;

@@ -2,13 +2,11 @@ package com.solarbiscuit.atmosphera.lib.util;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.slf4j.Logger;
 
-import java.io.Reader;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
@@ -45,8 +43,8 @@ public final class JsonPresets {
                 logger.warn("{} {} is missing; using the fallback style.", what, id);
                 continue;
             }
-            try (Reader reader = resource.get().openAsReader()) {
-                loaded.put(value, parse.apply(JsonParser.parseReader(reader).getAsJsonObject()));
+            try {
+                loaded.put(value, parse.apply(AtmosJson.read(resource.get())));
             } catch (Exception e) {
                 logger.warn("{} {} could not be read ({}); using the fallback style.", what, id, e.toString());
             }

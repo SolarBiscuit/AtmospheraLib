@@ -22,7 +22,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
         "com.seibel.distanthorizons.common.render.openGl.terrain.GlDhTerrainShaderProgram_forge",
         "com.seibel.distanthorizons.common.render.openGl.terrain.GlDhTerrainShaderProgram"}, remap = false)
 public abstract class DhTerrainPassMixin {
-    @Inject(method = "render", at = @At("HEAD"), require = 0)
+    // With the parameters (0.18.0): another DH's render() of a different shape is passed over instead of failing the class
+    @Inject(method = "render(Lcom/seibel/distanthorizons/core/render/RenderParam;"
+            + "Lcom/seibel/distanthorizons/api/enums/rendering/EDhApiTerrainRenderPass;"
+            + "Lcom/seibel/distanthorizons/api/objects/util/IDhApiReadOnlyList;)V", at = @At("HEAD"), require = 0)
     private void atmos$pass(RenderParam param, EDhApiTerrainRenderPass pass, IDhApiReadOnlyList<?> buffers,
                             CallbackInfo ci) {
         DhTerrainProgram.beginPass(pass == EDhApiTerrainRenderPass.TRANSPARENT);

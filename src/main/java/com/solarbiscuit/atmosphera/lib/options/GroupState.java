@@ -8,7 +8,6 @@ import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -105,8 +104,8 @@ public final class GroupState {
             array.add(id);
         }
         json.add("open", array);
-        try (Writer writer = Files.newBufferedWriter(path(), StandardCharsets.UTF_8)) {
-            new Gson().toJson(json, writer);
+        try {
+            AtmosPaths.write(path(), json.toString());
         } catch (IOException e) {
             AtmospheraLib.LOGGER.warn("Could not write config/{}/{}: {}", AtmosPaths.FOLDER, FILE, e.toString());
         }

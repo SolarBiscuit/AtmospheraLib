@@ -129,6 +129,14 @@ public final class ColumnFieldShader {
                 float atmosDepth = floor(atmosRaw.a * (1.0 / 256.0));
                 return atmosRaw.b > 0.5 ? atmos_columnY(max(atmosRaw.b - atmosDepth * 16.0, 1.0)) : ATMOS_NO_COLUMN;
             }
+            // 0.17.11: what stops wind: as above, and past the fences, gates and bars standing there. For what the wind
+            // carries: it blows through fences and not through walls.
+            #define ATMOS_WIND_TOP
+            float atmos_windTop(vec3 atmosRel) {
+                vec4 atmosRaw = atmos_columnRaw(atmosRel);
+                float atmosDepth = floor(atmosRaw.a * (1.0 / 256.0)) + floor(mod(atmosRaw.a, 256.0) * 0.5);
+                return atmosRaw.b > 0.5 ? atmos_columnY(max(atmosRaw.b - atmosDepth * 16.0, 1.0)) : ATMOS_NO_COLUMN;
+            }
             #endif
             """;
 }

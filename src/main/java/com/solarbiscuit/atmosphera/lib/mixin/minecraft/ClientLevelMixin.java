@@ -14,6 +14,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ClientLevelMixin {
     @Inject(method = "sendBlockUpdated", at = @At("HEAD"))
     private void atmos$blockChanged(BlockPos pos, BlockState oldState, BlockState newState, int flags, CallbackInfo ci) {
-        ColumnField.onBlockChanged(pos, newState);
+        ColumnField.onBlockChanged((ClientLevel) (Object) this, pos, newState);
     }
 }

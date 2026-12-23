@@ -31,7 +31,8 @@ public final class ShaderPackState {
 
     /** Current pack; cheap enough to call every second. Render thread. */
     public static Pack probe() {
-        if (!AtmosCompat.isLoaded("oculus")) {
+        // Visus ships the id "oculus" too; its own id as well, in case that changes (0.18.0)
+        if (!AtmosCompat.isLoaded("oculus") && !AtmosCompat.isLoaded("visus")) {
             return Pack.NONE;
         }
         resolve();
@@ -44,7 +45,7 @@ public final class ShaderPackState {
             }
             String name = packName != null ? (String) packName.invoke(null) : null;
             return new Pack(true, name, readOptions(name));
-        } catch (ReflectiveOperationException | RuntimeException e) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             // Unknown state: treat as "a pack is active", which keeps Atmosphera's terrain hooks safely off.
             return new Pack(true, "unknown", Map.of());
         }
@@ -74,22 +75,25 @@ public final class ShaderPackState {
 
     // Options of the last read pack, kept until the pack or its file's modification time changes (0.3.22: the
     // probe runs every second while a pack is active and used to re-read and re-parse the file each time).
-    private static String cachedName;
-    private static long cachedModified = Long.MIN_VALUE;
-    private static Map<String, String> cachedOptions = Map.of();
+    private record Cached(String name, long modified, Map<String, String> options) {
+    }
+
+    private static volatile Cached cached = new Cached(null, Long.MIN_VALUE, Map.of());
 
     private static Map<String, String> readOptions(String name) {
         if (name == null || packsDirectory == null) {
             return Map.of();
         }
         try {
-            Path file = ((Path) packsDirectory.invoke(null)).resolve(name + ".txt");
-            if (!Files.exists(file)) {
+            Path directory = ((Path) packsDirectory.invoke(null)).toAbsolutePath().normalize();
+            Path file = directory.resolve(name + ".txt").normalize();
+            if (!file.startsWith(directory) || !Files.exists(file)) { // 0.18.0 (COMPAT-026): only inside the packs' folder
                 return Map.of();
             }
             long modified = Files.getLastModifiedTime(file).toMillis();
-            if (name.equals(cachedName) && modified == cachedModified) {
-                return cachedOptions;
+            Cached last = cached;
+            if (name.equals(last.name()) && modified == last.modified()) {
+                return last.options();
             }
             Properties props = new Properties();
             try (Reader reader = Files.newBufferedReader(file)) {
@@ -97,9 +101,7 @@ public final class ShaderPackState {
             }
             Map<String, String> options = props.stringPropertyNames().stream()
                     .collect(Collectors.toUnmodifiableMap(k -> k, props::getProperty));
-            cachedName = name;
-            cachedModified = modified;
-            cachedOptions = options;
+            cached = new Cached(name, modified, options);
             return options;
         } catch (IOException | ReflectiveOperationException | RuntimeException e) {
             return Map.of();

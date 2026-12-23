@@ -22,7 +22,14 @@ public abstract class StagingBufferMixin {
     @Inject(method = "enqueueCopy", at = @At("HEAD"), require = 0)
     private void atmos$countUpload(CommandList commands, ByteBuffer data, GlBuffer target, long offset, CallbackInfo ci) {
         if (PerfCounters.enabled) {
-            PerfCounters.packUpload(data.remaining());
+            PerfCounters.packCopy(data.remaining());
+        }
+    }
+
+    @Inject(method = "enqueueCopy", at = @At("RETURN"), require = 0)
+    private void atmos$counted(CommandList commands, ByteBuffer data, GlBuffer target, long offset, CallbackInfo ci) {
+        if (PerfCounters.enabled) {
+            PerfCounters.packCopyDone();
         }
     }
 }

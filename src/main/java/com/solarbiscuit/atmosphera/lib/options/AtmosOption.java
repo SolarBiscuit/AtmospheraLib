@@ -55,7 +55,8 @@ public final class AtmosOption<T> {
         // the generation changes: every frame start and server tick, and on any set or reload, so an edit made past
         // the library (a config mod calling ConfigValue.set) shows within one frame or tick. No allocation while the
         // value stays the same.
-        int gen = GENERATION.get();
+        // 0.18.0 (MIXOPT-021): a server view follows the server's ticks, everything else the client's frames
+        int gen = (owner.isServerView() ? SERVER_GENERATION : GENERATION).get();
         Cached<T> c = cached;
         if (c != null && c.gen == gen) {
             return c.value;
@@ -77,14 +78,21 @@ public final class AtmosOption<T> {
     }
 
     /**
-     * Makes every option re-read its value on the next {@link #get()} (0.14.0). Called at each frame start and server
-     * tick, and after a set or reload. Any thread.
+     * Makes every option re-read its value on the next {@link #get()} (0.14.0). Called at each frame start and after a set
+     * or reload. Any thread.
      */
     public static void invalidateAll() {
         GENERATION.incrementAndGet();
+        SERVER_GENERATION.incrementAndGet();
+    }
+
+    /** 0.18.0: the same for server views only ({@link AtmosConfig#serverView}); called at each server tick. Any thread. */
+    public static void invalidateServer() {
+        SERVER_GENERATION.incrementAndGet();
     }
 
     private static final java.util.concurrent.atomic.AtomicInteger GENERATION = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger SERVER_GENERATION = new java.util.concurrent.atomic.AtomicInteger();
 
     /** A value and the generation it was read in; the value is final, so a reader never sees a torn pair. */
     private static final class Cached<T> {
@@ -107,22 +115,24 @@ public final class AtmosOption<T> {
         Object raw = get();
         // 0.14.0 (PF-ATM-3): callers read this every frame; Forge hands back the same String until the value
         // changes, so the parse (trim, substring, new strings) runs once per change.
-        if (raw == rgbRaw && raw != null) {
-            return rgbParsed;
+        Rgb last = rgb;
+        if (last != null && raw == last.raw && raw != null) {
+            return last.value;
         }
         int parsed = parseRgb(raw instanceof String text ? text : null);
         if (parsed < 0) {
             Object def = value.getDefault();
             parsed = Math.max(parseRgb(def instanceof String text ? text : null), 0);
         }
-        rgbParsed = parsed;
-        rgbRaw = raw;
+        rgb = new Rgb(raw, parsed);
         return parsed;
     }
 
-    /** 0.14.0: the last raw value {@link #rgb} parsed (by identity) and its result. Read and written on one thread. */
-    private Object rgbRaw;
-    private int rgbParsed;
+    /** 0.14.0: the last raw value {@link #rgb()} parsed (by identity) and its result; one object since 0.18.0, for any thread. */
+    private record Rgb(Object raw, int value) {
+    }
+
+    private volatile Rgb rgb;
 
     static int parseRgb(String text) {
         return com.solarbiscuit.atmosphera.lib.util.Colors.parseRgb(text);
@@ -190,7 +200,9 @@ public final class AtmosOption<T> {
     Object fromFile(Object raw) {
         Object v = switch (control) {
             case TOGGLE -> raw instanceof Boolean ? raw : null;
-            case SLIDER -> raw instanceof Number n && n.doubleValue() == Math.rint(n.doubleValue()) ? (Object) n.intValue() : null;
+            // 0.18.0 (MIXOPT-018): a whole number that fits an int (2^32 read as 0)
+            case SLIDER -> raw instanceof Number n && n.doubleValue() == (double) (int) n.doubleValue()
+                    ? (Object) (int) n.doubleValue() : null;
             case PERCENT -> raw instanceof Number n && Double.isFinite(n.doubleValue()) ? (Object) n.doubleValue() : null;
             case CYCLE -> constant(raw);
             case COLOR, TEXT -> raw instanceof String ? raw : null;

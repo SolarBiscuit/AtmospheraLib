@@ -33,8 +33,9 @@ public final class DhTerrainFeed {
     private static volatile int centreX = Integer.MIN_VALUE;
     private static volatile int centreZ;
     private static volatile long generation;
-    private static volatile boolean running;
-    private static Thread worker;
+    /** The worker in charge; one that finds another here, or none, ends (0.18.0). */
+    private static volatile Thread worker;
+    private static volatile boolean failed;
 
     private static volatile long columnsRead;
     private static volatile long cellsFilled;
@@ -61,28 +62,42 @@ public final class DhTerrainFeed {
         }
         centreX = cellX;
         centreZ = cellZ;
-        if (worker == null || !worker.isAlive()) {
-            running = true;
-            worker = new Thread(DhTerrainFeed::run, "Atmosphera DH terrain");
-            worker.setDaemon(true);
-            worker.setPriority(Thread.MIN_PRIORITY);
-            worker.start();
+        if (failed) {
+            return; // 0.18.0 (COMPAT-022): until the level changes; it was started again, and failed again, every frame
+        }
+        Thread current = worker;
+        if (current == null || !current.isAlive()) {
+            Thread next = new Thread(DhTerrainFeed::run, "Atmosphera DH terrain");
+            next.setDaemon(true);
+            next.setPriority(Thread.MIN_PRIORITY);
+            worker = next; // before it starts: it runs while it is this one
+            next.start();
         }
     }
 
-    /** The field stopped: end the worker. */
+    /**
+     * The field stopped, or the client leaves the level (0.18.0, COMPAT-005): end the worker, which kept asking about the
+     * closed level on the title screen. {@link #follow} starts another in the next level.
+     */
     public static synchronized void stop() {
-        running = false;
         centreX = Integer.MIN_VALUE;
-        if (worker != null) {
-            worker.interrupt();
-            worker = null;
+        failed = false;
+        problem = null;
+        Thread current = worker;
+        worker = null; // it ends at its next look, whatever it is doing (COMPAT-006)
+        if (current != null) {
+            current.interrupt();
         }
+    }
+
+    /** Whether the calling worker is still the one in charge. */
+    private static boolean mine() {
+        return worker == Thread.currentThread();
     }
 
     /** Appended to the field's status line. */
     public static String describe() {
-        if (!running) {
+        if (worker == null) {
             return "";
         }
         return String.format(java.util.Locale.ROOT, " | DH: %d columns read, %d cells filled, %d without data yet%s",
@@ -99,7 +114,7 @@ public final class DhTerrainFeed {
         int lastX = Integer.MIN_VALUE;
         int lastZ = Integer.MIN_VALUE;
         try {
-            while (running) {
+            while (mine()) {
                 int cx = centreX;
                 int cz = centreZ;
                 Object levelObject = DhBridge.levelWrapper();
@@ -131,8 +146,14 @@ public final class DhTerrainFeed {
         } catch (InterruptedException e) {
             // stopped
         } catch (RuntimeException | LinkageError e) {
-            problem = e.toString();
-            AtmospheraLib.LOGGER.warn("[Atmosphera] Distant Horizons terrain feed stopped: {}", e.toString());
+            synchronized (DhTerrainFeed.class) {
+                if (!mine()) {
+                    return; // the level closed under it
+                }
+                failed = true;
+                problem = e.toString();
+            }
+            AtmospheraLib.LOGGER.warn("[Atmosphera] Distant Horizons terrain feed stopped until the level changes", e);
         }
     }
 
@@ -143,13 +164,17 @@ public final class DhTerrainFeed {
     private static boolean pass(IDhApiTerrainDataRepo repo, IDhApiLevelWrapper level, IDhApiTerrainDataCache cache,
                                 Long2ObjectOpenHashMap<long[]> scanned, int cx, int cz, long gen) throws InterruptedException {
         int half = LodTerrain.N / 2;
+        int epoch = LodTerrain.epoch();
+        if (!mine()) {
+            return false; // after the epoch: an epoch of the next level cannot go with this level's columns
+        }
         long budgetStart = System.nanoTime();
         int budgetUsed = 0;
         for (int r = 0; r < half; r++) {
             int side = 2 * r;
             int count = r == 0 ? 1 : 4 * side;
             for (int k = 0; k < count; k++) {
-                if (!running || centreX != cx || centreZ != cz || generation != gen) {
+                if (!mine() || centreX != cx || centreZ != cz || generation != gen) {
                     return false;
                 }
                 int dx;
@@ -172,7 +197,7 @@ public final class DhTerrainFeed {
                 if (isScanned(scanned, x, z)) {
                     continue;
                 }
-                if (read(repo, level, cache, x, z)) {
+                if (read(repo, level, cache, x, z, epoch)) {
                     mark(scanned, x, z);
                 }
                 if (++budgetUsed >= 64) {
@@ -193,7 +218,7 @@ public final class DhTerrainFeed {
 
     /** One cell from the column at its centre. True when DH had data there. */
     private static boolean read(IDhApiTerrainDataRepo repo, IDhApiLevelWrapper level, IDhApiTerrainDataCache cache,
-                                int cellX, int cellZ) {
+                                int cellX, int cellZ, int epoch) {
         int bx = cellX * LodTerrain.CELL + LodTerrain.CELL / 2;
         int bz = cellZ * LodTerrain.CELL + LodTerrain.CELL / 2;
         columnsRead++;
@@ -225,7 +250,7 @@ public final class DhTerrainFeed {
             emptyReads++;
             return false;
         }
-        LodTerrain.offerCell(cellX, cellZ, clamp(top), clamp(water));
+        LodTerrain.offerCell(cellX, cellZ, clamp(top), clamp(water), epoch);
         cellsFilled++;
         return true;
     }

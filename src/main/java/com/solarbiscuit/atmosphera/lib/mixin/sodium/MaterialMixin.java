@@ -33,7 +33,7 @@ public abstract class MaterialMixin implements AtmosMaterial {
             variants = new Material[32];
             for (int i = 0; i < variants.length; i++) {
                 Material variant = new Material(this.pass, this.alphaCutoff, this.mipped);
-                ((AtmosMaterial) variant).atmos$setPacked(this.packed | (i << 3));
+                ((AtmosMaterial) variant).atmos$setPacked(this.packed & ~0xF8 | i << 3); // 0.18.0: also from a variant
                 variants[i] = variant;
             }
             this.atmos$variants = variants;

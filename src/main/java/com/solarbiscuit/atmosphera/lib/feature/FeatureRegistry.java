@@ -24,6 +24,10 @@ public final class FeatureRegistry {
             if (existing.id().equals(feature.id())) {
                 throw new IllegalArgumentException("Duplicate Atmosphera feature " + feature.id());
             }
+            if (existing.macro().equals(feature.macro())) { // 0.18.0 (CORE-028): "a-b" and "a_b" share a GLSL macro
+                throw new IllegalArgumentException("Atmosphera features " + existing.id() + " and " + feature.id()
+                        + " have the same shader macro " + feature.macro());
+            }
         }
         FEATURES.add(feature);
         return feature;

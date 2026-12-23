@@ -62,6 +62,29 @@ public final class FamilyBoot {
     private FamilyBoot() {
     }
 
+    /** What {@link #withRegistries} runs. */
+    public interface Body {
+        void run() throws Exception;
+    }
+
+    /**
+     * Runs {@code body}, which initializes classes that need the registries. They refuse to load before Bootstrap, which
+     * needs Forge's launch handler; raising its flag is enough. It goes back, so that a later test touching a registry still
+     * fails (T-LIB-005).
+     */
+    public static void withRegistries(Body body) throws Exception {
+        Field flag = net.minecraft.server.Bootstrap.class.getDeclaredField("isBootstrapped");
+        flag.setAccessible(true);
+        boolean before = flag.getBoolean(null);
+        flag.setBoolean(null, true);
+        try {
+            Class.forName("net.minecraft.core.registries.BuiltInRegistries"); // before Registries, which reads it
+            body.run();
+        } finally {
+            flag.setBoolean(null, before);
+        }
+    }
+
     /** Constructs the family once (later calls return the same list, or rethrow the first failure). */
     public static synchronized List<ModEntry> boot() {
         if (failure != null) {

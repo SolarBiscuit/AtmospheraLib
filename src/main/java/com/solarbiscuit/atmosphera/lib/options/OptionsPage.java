@@ -78,25 +78,27 @@ public final class OptionsPage {
 
     /** Dev (settings_screen): opens Video Settings at a mod's main page; {@code reeses} opens Xenon's Reese's screen. */
     public static void openForTest(String modId, boolean reeses) {
+        reeses &= ReesesScreen.isPresent();
+        Component tab = null;
         for (AtmosConfig config : AtmosConfig.all()) {
             if (config.modId().equals(modId)) {
                 Component title = withIcon(modId, Component.translatableWithFallback(
                         "atmosphera.options.page." + modId + ".main", config.title()));
                 if (reeses) {
-                    com.solarbiscuit.atmosphera.lib.mixin.sodium.ReesesScreenAccessor.atmos$selectedTab().set(title);
+                    tab = title;
                 } else {
                     com.solarbiscuit.atmosphera.lib.mixin.sodium.VideoOptionsScreenAccessor.atmos$selectedTab().set(title);
                 }
             }
         }
-        Minecraft.getInstance().setScreen(reeses ? new me.jellysquid.mods.sodium.client.gui.reesesoptions.client.gui.SodiumVideoOptionsScreen(null)
+        Minecraft.getInstance().setScreen(reeses ? ReesesScreen.open(tab)
                 : new me.jellysquid.mods.sodium.client.gui.SodiumOptionsGUI(null));
     }
 
     private static boolean searching() {
-        if (Minecraft.getInstance().screen instanceof me.jellysquid.mods.sodium.client.gui.reesesoptions.client.gui.SodiumVideoOptionsScreen) {
-            String text = com.solarbiscuit.atmosphera.lib.mixin.sodium.ReesesScreenAccessor.atmos$lastSearch().get();
-            return text != null && !text.isBlank();
+        String search = ReesesScreen.search(Minecraft.getInstance().screen);
+        if (search != null) {
+            return !search.isBlank();
         }
         if (Minecraft.getInstance().screen instanceof org.embeddedt.embeddium.gui.EmbeddiumVideoOptionsScreen screen) {
             Object model = ((com.solarbiscuit.atmosphera.lib.mixin.sodium.VideoOptionsScreenAccessor) screen).atmos$searchModel();
@@ -166,6 +168,11 @@ public final class OptionsPage {
                         new ProfilesScreen(Minecraft.getInstance().screen, OptionsPage::rereadLater))))
                 .setImpact(OptionImpact.LOW).setBinding((data, value) -> {
                 }, data -> false).build();
+    }
+
+    /** 0.18.0 (MIXOPT-020): Sodium refuses a step that misses the maximum, and one such slider took every page away. */
+    static int sliderStep(int min, int max, int step) {
+        return step > 0 && (max - min) % step == 0 ? step : 1;
     }
 
     private static boolean loggedDefer;
@@ -475,14 +482,15 @@ public final class OptionsPage {
                 AtmosOption<Integer> o = (AtmosOption<Integer>) option;
                 return OptionImpl.createBuilder(int.class, STORAGE).setName(name).setTooltip(tooltip)
                         .setEnabledPredicate(OptionsPage::unlocked)
-                        .setControl(opt -> new SliderControl(opt, o.min, o.max, o.step, formatter(o, ControlValueFormatter.number())))
+                        .setControl(opt -> new SliderControl(opt, o.min, o.max, sliderStep(o.min, o.max, o.step), formatter(o, ControlValueFormatter.number())))
                         .setImpact(impact).setBinding((data, v) -> o.set(v), data -> o.get()).build();
             }
             case PERCENT -> {
                 AtmosOption<Double> o = (AtmosOption<Double>) option;
                 return OptionImpl.createBuilder(int.class, STORAGE).setName(name).setTooltip(tooltip)
                         .setEnabledPredicate(OptionsPage::unlocked)
-                        .setControl(opt -> new SliderControl(opt, o.min, o.max, o.step, formatter(o, ControlValueFormatter.percentage())))
+                        .setControl(opt -> new SliderControl(opt, o.min, o.max, sliderStep(o.min, o.max, o.step),
+                                formatter(o, ControlValueFormatter.percentage())))
                         .setImpact(impact)
                         .setBinding((data, v) -> o.set(v / 100.0), data -> (int) Math.round(o.get() * 100.0)).build();
             }

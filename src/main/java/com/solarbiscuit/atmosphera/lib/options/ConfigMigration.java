@@ -41,13 +41,14 @@ public final class ConfigMigration {
                 return null;
             }
             String text = Files.readString(file, StandardCharsets.UTF_8);
-            if (text.contains(marker)) {
+            // 0.18.0 (MIXOPT-019): the marker as a word of its own; a longer key that contains it is not it
+            if (Pattern.compile("(?<![A-Za-z0-9_-])" + Pattern.quote(marker) + "(?![A-Za-z0-9_-])").matcher(text).find()) {
                 return null;
             }
             int from = 0;
             int to = text.length();
             if (section != null) {
-                Matcher head = Pattern.compile("(?m)^\\s*\\[" + Pattern.quote(section) + "\\]\\s*$").matcher(text);
+                Matcher head = Pattern.compile("(?m)^\\s*\\[" + Pattern.quote(section) + "\\]\\s*(#.*)?$").matcher(text);
                 if (!head.find()) {
                     return null;
                 }
@@ -67,8 +68,8 @@ public final class ConfigMigration {
             // 0.11.1: the marker goes in with the value, so a game stopped before Forge saves the file cannot convert
             // it a second time on the next launch.
             String converted = text.substring(0, m.start(2)) + after + text.substring(m.end(2));
-            Files.writeString(file, converted + System.lineSeparator() + "# " + marker + ": converted by Atmosphera"
-                    + System.lineSeparator(), StandardCharsets.UTF_8);
+            AtmosPaths.write(file, converted + System.lineSeparator() + "# " + marker + ": converted by Atmosphera"
+                    + System.lineSeparator());
             return new Change(before, after);
         } catch (IOException | RuntimeException e) {
             logger.warn("[Atmosphera] Could not convert the {} in {}: {}", what, file, e.toString());

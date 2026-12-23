@@ -53,9 +53,11 @@ public final class DhTextPatch {
         if (VERTEX_PATH.equals(path)) {
             if (source.indexOf(CURVATURE, main) < 0) return "no earth-curvature block in main";
             if (!source.contains("vertexWorldPos") || !source.contains("irisData") || !source.contains("vPosition")
-                    || !source.contains("uLightMap")) return "inputs renamed";
+                    || !source.contains("uLightMap") || !source.contains("uIsWhiteWorld")) return "inputs renamed";
         } else if (FRAGMENT_PATH.equals(path)) {
             if (source.indexOf(NOISE, main) < 0) return "no noise block in main";
+            int clamped = source.indexOf(CLAMPED, main);
+            if (clamped >= 0 && (source.indexOf(';', clamped) < 0 || !source.contains("tile"))) return "texture block changed";
             if (!source.contains("fragColor") || !source.contains("vNormalIndex")) return "outputs renamed";
         } else {
             return "not a DH terrain shader";
@@ -147,7 +149,7 @@ public final class DhTextPatch {
         at = out.lastIndexOf('\n', at) + 1; // start of that line
         String hook = """
                     {// AtmospheraLib DH terrain patch
-                        uint atmosDhId = min(irisData.x, 15u);
+                        uint atmosDhId = irisData.x < 16u ? irisData.x : 0u;// a material newer than this table: unknown
                         uint atmosDhLights = vPosition.a & 0xFFu;
                         VoxyExtVertex atmosV;
                         atmosV.relPos = vertexWorldPos;
@@ -163,7 +165,8 @@ public final class DhTextPatch {
                         atmosV.blocksPerPixel = 0.0;
                         voxyExt_vertex(atmosV);
                         float atmosDhLength = length(atmosV.offset);
-                        vertexWorldPos += atmosDhLength > 0.25 ? atmosV.offset * (0.25 / atmosDhLength) : atmosV.offset;
+                        vertexWorldPos += atmosDhLength > 0.25 ? atmosV.offset * (0.25 / atmosDhLength)
+                                : atmosDhLength >= 0.0 ? atmosV.offset : vec3(0.0);// not a number: stay
                         atmosDhVary = atmosV.vary;
                         atmosDhRelPos = vertexWorldPos;
                         atmosDhAlbedo = uIsWhiteWorld ? vec4(1.0) : color;
@@ -182,9 +185,9 @@ public final class DhTextPatch {
         // the block-texture factor of textured LODs, inside DH's texture block where its variables live
         int clamped = out.indexOf(CLAMPED, main);
         if (clamped >= 0) {
-            int lineEnd = out.indexOf('\n', clamped) + 1;
+            int lineEnd = out.indexOf(';', clamped) + 1; // the statement's end, on whatever line (0.18.0, COMPAT-017)
             out = out.substring(0, lineEnd)
-                    + "        atmosDhTex = mix(vec3(1.0), clampedColor / max(fragColor.rgb, vec3(1e-4)), tile.a);\n"
+                    + "\n        atmosDhTex = mix(vec3(1.0), clamp(clampedColor / max(fragColor.rgb, vec3(1e-4)), 0.0, 4.0), tile.a);\n"
                     + out.substring(lineEnd);
         }
         int noise = out.indexOf(NOISE, main);
@@ -229,7 +232,10 @@ public final class DhTextPatch {
         out = out.substring(0, noise) + hook + out.substring(noise);
         // geometric normal and texture factor at the top of main, before any discard
         int open = out.indexOf('{', out.indexOf(MAIN));
-        String top = "\n    vec3 atmosDhGeo = normalize(cross(dFdx(atmosDhRelPos), dFdy(atmosDhRelPos)));//AtmospheraLib\n"
+        String top = "\n    vec3 atmosDhGeo = cross(dFdx(atmosDhRelPos), dFdy(atmosDhRelPos));//AtmospheraLib\n"
+                + "    float atmosDhGeo2 = dot(atmosDhGeo, atmosDhGeo);\n"
+                // 0.18.0 (COMPAT-009): a triangle seen edge on has no area here; normalize() gave NaN
+                + "    atmosDhGeo = atmosDhGeo2 > 1e-30 ? atmosDhGeo * inversesqrt(atmosDhGeo2) : vec3(0.0, 1.0, 0.0);\n"
                 + "    vec3 atmosDhTex = vec3(1.0);\n";
         out = out.substring(0, open + 1) + top + out.substring(open + 1);
         int mainAgain = out.indexOf(MAIN);

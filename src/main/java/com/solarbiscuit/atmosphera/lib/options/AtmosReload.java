@@ -21,11 +21,6 @@ import java.util.Objects;
  * rebuilt on the next frame.
  */
 public final class AtmosReload {
-    private record Hook(String owner, Runnable onReload) {
-    }
-
-    private static final List<Hook> HOOKS = new ArrayList<>();
-
     /** What a reload did, for the chat line and the log. */
     public record Summary(int configs, int changed, List<String> changedPaths, int hooks, boolean shaders, long micros) {
         public String line() {
@@ -47,8 +42,8 @@ public final class AtmosReload {
      * Registers what a mod does on a shader reload, typically freeing its post-pass programs and look-up tables so the
      * next frame builds them again. Called on the render thread. Register from the mod's constructor or setup.
      */
-    public static synchronized void register(String owner, Runnable onReload) {
-        HOOKS.add(new Hook(owner, onReload));
+    public static void register(String owner, Runnable onReload) {
+        com.solarbiscuit.atmosphera.lib.client.AtmosLifecycle.onShaderReload(owner, onReload);
     }
 
     /** Reloads every Atmosphera config now and applies the changes; with {@code shaders}, rebuilds all shaders too. */
@@ -68,18 +63,7 @@ public final class AtmosReload {
         if (shaders) {
             ProgramCache.recompileAll();
             com.solarbiscuit.atmosphera.lib.gpu.PostPasses.clearFailures();
-            List<Hook> hooks;
-            synchronized (AtmosReload.class) {
-                hooks = List.copyOf(HOOKS);
-            }
-            for (Hook hook : hooks) {
-                try {
-                    hook.onReload().run();
-                    ran++;
-                } catch (RuntimeException e) {
-                    AtmospheraLib.LOGGER.error("Atmosphera reload hook of {} failed", hook.owner(), e);
-                }
-            }
+            ran = com.solarbiscuit.atmosphera.lib.client.AtmosLifecycle.shadersReloaded();
         }
         Summary summary = new Summary(configs, changed.size(), changed, ran, shaders, (System.nanoTime() - start) / 1000L);
         AtmospheraLib.LOGGER.info("[reload] {}{}", summary.line(), changed.isEmpty() ? "" : " Changed: " + changed);

@@ -3,14 +3,12 @@ package com.solarbiscuit.atmosphera.lib.compat;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
 import com.solarbiscuit.atmosphera.lib.feature.Capability;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 
-import java.io.Reader;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -48,18 +46,19 @@ public final class PackProfiles {
 
     public static void reload(ResourceManager manager) {
         List<Profile> loaded = new ArrayList<>();
-        for (Map.Entry<ResourceLocation, Resource> entry : manager.listResources("atmosphera/pack_profiles",
-                path -> path.getPath().endsWith(".json")).entrySet()) {
-            try (Reader reader = entry.getValue().openAsReader()) {
-                loaded.add(parse(JsonParser.parseReader(reader).getAsJsonObject()));
+        // In name order (0.18.0): the first profile that matches a pack is used, and the map's order is not fixed
+        for (Map.Entry<ResourceLocation, Resource> entry : new java.util.TreeMap<>(manager.listResources("atmosphera/pack_profiles",
+                path -> path.getPath().endsWith(".json"))).entrySet()) {
+            try {
+                loaded.add(parse(com.solarbiscuit.atmosphera.lib.util.AtmosJson.read(entry.getValue())));
             } catch (Exception e) {
                 AtmospheraLib.LOGGER.warn("Bad shaderpack profile {}: {}", entry.getKey(), e.toString());
             }
         }
         Map<Capability, List<String>> mods = new EnumMap<>(Capability.class);
         for (Resource resource : manager.getResourceStack(new ResourceLocation(AtmospheraLib.MOD_ID, "atmosphera/overlap_mods.json"))) {
-            try (Reader reader = resource.openAsReader()) {
-                JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
+            try {
+                JsonObject json = com.solarbiscuit.atmosphera.lib.util.AtmosJson.read(resource);
                 for (Map.Entry<String, JsonElement> e : json.entrySet()) {
                     if (e.getKey().startsWith("_")) {
                         continue;
@@ -76,6 +75,7 @@ public final class PackProfiles {
                 AtmospheraLib.LOGGER.warn("Bad overlap_mods.json in {}: {}", resource.sourcePackId(), e.toString());
             }
         }
+        mods.replaceAll((cap, ids) -> List.copyOf(ids));
         profiles = List.copyOf(loaded);
         overlapMods = mods;
         AtmospheraLib.LOGGER.debug("Loaded {} shaderpack profiles.", loaded.size());
@@ -163,7 +163,7 @@ public final class PackProfiles {
             return c.get("always").getAsBoolean();
         }
         if (c.has("never")) {
-            return !c.get("never").getAsBoolean();
+            return false; // 0.18.0 (COMPAT-025): never, whatever its value ("never": false read as always)
         }
         if (c.has("any")) {
             for (JsonElement e : c.getAsJsonArray("any")) {
@@ -180,7 +180,9 @@ public final class PackProfiles {
         }
         String value = values.get(c.get("define").getAsString());
         if (c.has("is")) {
-            return value != null && !"false".equalsIgnoreCase(value.trim());
+            String expected = c.get("is").getAsString().trim();
+            return value != null && ("defined".equalsIgnoreCase(expected) ? !"false".equalsIgnoreCase(value.trim())
+                    : expected.equalsIgnoreCase(value.trim()));
         }
         if (c.has("gt")) {
             try {
@@ -190,13 +192,14 @@ public final class PackProfiles {
             }
         }
         if (c.has("ne")) {
-            return value == null || !value.trim().toLowerCase(Locale.ROOT).equals(c.get("ne").getAsString().toLowerCase(Locale.ROOT));
+            return value == null || !value.trim().toLowerCase(Locale.ROOT).equals(c.get("ne").getAsString().trim().toLowerCase(Locale.ROOT));
         }
         return false;
     }
 
     /** Capabilities Atmosphera checks against packs; DEBUG is never provided by anything else. */
     public static boolean isCheckable(Capability capability) {
-        return !Set.of(Capability.DEBUG).contains(capability);
+        // 0.18.0 (COMPAT-024): both are "never provided by anything else" (Capability)
+        return capability != Capability.DEBUG && capability != Capability.WORLD_DATA;
     }
 }

@@ -15,5 +15,6 @@
   "ATMOSPHERIC_FOG": ["atmospherics"],
   "REFLECTIONS": [],
   "POST_PROCESS": [],
+  "PRECIPITATION": [],
   "SKY": []
 }
