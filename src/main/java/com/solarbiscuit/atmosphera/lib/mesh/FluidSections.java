@@ -13,7 +13,9 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
  */
 public final class FluidSections {
     private static final Long2ObjectOpenHashMap<long[]> REGIONS = new Long2ObjectOpenHashMap<>();
-    private static final ThreadLocal<boolean[]> WROTE = ThreadLocal.withInitial(() -> new boolean[1]);
+    private static final ThreadLocal<Build> BUILD = ThreadLocal.withInitial(Build::new);
+    /** 0.19.2 (CN-LIB-3): counts the levels left; a build that began before the last one is not recorded. */
+    private static volatile int levels;
     private static int marked;
     /** True once a section build was seen: before that (or if the mixin did not apply) nothing is known. */
     private static volatile boolean tracking;
@@ -23,9 +25,17 @@ public final class FluidSections {
     private FluidSections() {
     }
 
+    /** The section build running on a thread. */
+    private static final class Build {
+        boolean wrote;
+        int level;
+    }
+
     /** A section build starts on this thread. */
     public static void begin() {
-        WROTE.get()[0] = false;
+        Build build = BUILD.get();
+        build.wrote = false;
+        build.level = levels;
         tracking = true;
     }
 
@@ -36,15 +46,19 @@ public final class FluidSections {
 
     /** This thread wrote a fluid quad with hook bits. */
     public static void mark() {
-        WROTE.get()[0] = true;
+        BUILD.get().wrote = true;
     }
 
     /** The build of section {@code index} of region {@code regionKey} finished (not canceled). */
     public static void end(long regionKey, int index) {
-        boolean water = WROTE.get()[0];
+        Build build = BUILD.get();
+        boolean water = build.wrote;
         long bit = 1L << (index & 63);
         int word = (index >> 6) & 3;
         synchronized (REGIONS) {
+            if (build.level != levels) {
+                return; // a section of the level left behind
+            }
             // 0.18.0 (MIXOPT-012): an array handed out is never written again; a change (rare: a section's first water, or
             // its last) puts a new one in its place
             long[] old = REGIONS.get(regionKey);
@@ -78,8 +92,40 @@ public final class FluidSections {
         synchronized (REGIONS) {
             REGIONS.clear();
             marked = 0;
+            levels++;
         }
         seenFrame = -1;
+    }
+
+    /**
+     * 0.19.2 (CN-LIB-3): forgets regions far from the camera (chunk coordinates), which a long flight piled up. A section
+     * whose chunk is still loaded keeps its mesh and is not built again on the way back, so its mark must stay: the
+     * distance is twice the farthest a client keeps chunks ({@code renderDistance}, or a server's 32) and a margin.
+     */
+    public static void prune(int chunkX, int chunkZ, int renderDistance) {
+        int keep = 2 * Math.max(32, renderDistance) + 16;
+        synchronized (REGIONS) {
+            var regions = REGIONS.long2ObjectEntrySet().fastIterator();
+            while (regions.hasNext()) {
+                var region = regions.next();
+                long key = region.getLongKey();
+                if (Math.abs(net.minecraft.core.SectionPos.x(key) - chunkX) <= keep
+                        && Math.abs(net.minecraft.core.SectionPos.z(key) - chunkZ) <= keep) {
+                    continue;
+                }
+                for (long word : region.getValue()) {
+                    marked -= Long.bitCount(word);
+                }
+                regions.remove();
+            }
+        }
+    }
+
+    /** How many regions hold marked water (for tests and the status line). */
+    public static int regions() {
+        synchronized (REGIONS) {
+            return REGIONS.size();
+        }
     }
 
     /** The translucent pass of {@code frame} found a marked section in its draw list (or nothing is tracked). */

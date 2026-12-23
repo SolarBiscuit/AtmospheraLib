@@ -88,7 +88,7 @@ public final class LodFogChain {
         try {
             String text = glsl.get();
             return text == null || text.isBlank() ? "" : text;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             AtmospheraLib.LOGGER.warn("LOD fog {} gave no shader text: {}", id, e.toString());
             return "";
         }
@@ -164,8 +164,9 @@ public final class LodFogChain {
         if (l != null) {
             try {
                 l.data(out);
-            } catch (RuntimeException ex) {
+            } catch (RuntimeException | LinkageError ex) {
                 java.util.Arrays.fill(out, 0f);
+                com.solarbiscuit.atmosphera.lib.util.FaultLog.once("LOD fog (legacy)", "its fog is missing on the LODs", ex);
             }
         }
         boolean owner = false;
@@ -180,8 +181,9 @@ public final class LodFogChain {
                     System.arraycopy(SCRATCH, from, out, from, to - from);
                 }
                 owner |= e.provider.ownsFog();
-            } catch (RuntimeException ex) {
+            } catch (RuntimeException | LinkageError ex) {
                 // a broken provider only loses its own fog
+                com.solarbiscuit.atmosphera.lib.util.FaultLog.once(e.provider.id(), "its fog is missing on the LODs", ex);
             }
         }
         anyOwner = owner;
@@ -204,8 +206,9 @@ public final class LodFogChain {
                 if (PROVIDERS.get(i).provider.ownsFog()) {
                     return true;
                 }
-            } catch (RuntimeException ex) {
+            } catch (RuntimeException | LinkageError ex) {
                 // a broken provider does not own anything
+                com.solarbiscuit.atmosphera.lib.util.FaultLog.once(PROVIDERS.get(i).provider.id(), "its fog is missing on the LODs", ex);
             }
         }
         return false;

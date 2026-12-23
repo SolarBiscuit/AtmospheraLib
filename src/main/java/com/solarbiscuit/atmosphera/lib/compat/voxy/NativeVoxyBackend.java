@@ -303,6 +303,7 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
         try {
             return (float) handle.invokeExact();
         } catch (Throwable e) {
+            com.solarbiscuit.atmosphera.lib.util.FaultLog.once("NeoVoxy's fade distance", "the blend from chunks to LODs is not matched", e);
             return 0f;
         }
     }

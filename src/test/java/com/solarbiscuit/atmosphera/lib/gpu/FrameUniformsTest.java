@@ -62,6 +62,16 @@ class FrameUniformsTest {
         org.junit.jupiter.api.Assertions.assertArrayEquals(new float[] {0f, 0f, 0f, 0f, 1f, 2f, 3f, 5f, Float.NaN, 0f, 0f, 0f}, sent);
     }
 
+    /** 0.19.2 (CN-LIB-1): the part of the day stays 0 to 1 when the day time is below 0. */
+    @Test
+    void theDayFractionIsNeverNegative() {
+        assertEquals(0.25f, FrameUniforms.dayFraction(6000));
+        assertEquals(0.25f, FrameUniforms.dayFraction(6000 - 24000L * 5));
+        assertEquals(0f, FrameUniforms.dayFraction(-24000));
+        assertEquals(0.75f, FrameUniforms.dayFraction(-6000));
+        assertEquals(0.5f, FrameUniforms.dayFraction(24000L * 3_000_000_000L + 12000));
+    }
+
     @Test
     void aSlotIsFoundByName() {
         assertTrue(FrameUniforms.hasSlot("torrente_Absorb"), "Lumis asks for it");

@@ -47,6 +47,7 @@ public final class ShaderPackState {
             return new Pack(true, name, readOptions(name));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             // Unknown state: treat as "a pack is active", which keeps Atmosphera's terrain hooks safely off.
+            com.solarbiscuit.atmosphera.lib.util.FaultLog.once("Reading the shaderpack state", "a pack is taken to be active", e);
             return new Pack(true, "unknown", Map.of());
         }
     }
@@ -104,6 +105,7 @@ public final class ShaderPackState {
             cached = new Cached(name, modified, options);
             return options;
         } catch (IOException | ReflectiveOperationException | RuntimeException e) {
+            com.solarbiscuit.atmosphera.lib.util.FaultLog.once("Reading the shaderpack's options", "its default options are assumed", e);
             return Map.of();
         }
     }

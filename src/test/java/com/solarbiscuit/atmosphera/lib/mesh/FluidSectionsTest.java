@@ -42,6 +42,44 @@ class FluidSectionsTest {
         assertEquals(0, FluidSections.marked());
     }
 
+    private static long region(int chunkX, int chunkZ) {
+        return net.minecraft.core.SectionPos.asLong(chunkX, 0, chunkZ);
+    }
+
+    /** 0.19.2 (CN-LIB-3): a long flight does not pile up regions; one whose chunks may still be loaded keeps its marks. */
+    @Test
+    void regionsFarBehindAreForgotten() {
+        for (int x = 0; x <= 8000; x += 8) {
+            build(region(x, -8), 3, true);
+            build(region(x, -8), 64, true);
+        }
+        assertEquals(2002, FluidSections.marked());
+        FluidSections.prune(8000, 0, 12);
+        assertEquals(11, FluidSections.regions(), "80 chunks each way, a region every 8");
+        assertEquals(22, FluidSections.marked());
+        assertTrue(FluidSections.has(FluidSections.region(region(7920, -8)), 64));
+        assertNull(FluidSections.region(region(7912, -8)));
+        long[] held = FluidSections.region(region(8000, -8));
+        FluidSections.prune(8000, 0, 12);
+        assertSame(held, FluidSections.region(region(8000, -8)));
+        FluidSections.prune(-8000, 0, 64);
+        assertEquals(0, FluidSections.regions());
+        assertEquals(0, FluidSections.marked());
+    }
+
+    /** 0.19.2 (CN-LIB-3): a build that ends after its level was left marks nothing in the next one. */
+    @Test
+    void aBuildOfTheLevelLeftBehindIsNotRecorded() {
+        FluidSections.begin();
+        FluidSections.mark();
+        FluidSections.clear();
+        FluidSections.end(5, 70);
+        assertNull(FluidSections.region(5));
+        assertEquals(0, FluidSections.marked());
+        build(5, 70, true);
+        assertEquals(1, FluidSections.marked(), "the next level's builds count");
+    }
+
     @Test
     void theNextLevelHasNotSeenWater() {
         FluidSections.seen(10);

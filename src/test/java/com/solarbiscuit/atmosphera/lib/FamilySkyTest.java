@@ -85,6 +85,29 @@ class FamilySkyTest {
         failed[(int) own] = false;
     }
 
+    /** 0.20.0 (CN-ATM-1): what the sky draws and what water mirrors is one size, and the lib takes it at every setting. */
+    @Test
+    void theSunsImageFollowsItsSize() throws Exception {
+        Class<?>[] types = {double.class};
+        assertEquals((float) Math.toRadians(0.75), call("sky.SkyPass", "discRadius", types, 1.0));
+        assertEquals((float) Math.toRadians(0.375), call("sky.SkyPass", "discRadius", types, 0.5));
+        assertEquals((float) Math.toRadians(1.5), call("sky.SkyPass", "discRadius", types, 2.0));
+    }
+
+    /** 0.20.0 (CN-ATM-5): mist round sunrise only, below day time 0 too. */
+    @Test
+    void morningMistIsRoundSunriseOnly() throws Exception {
+        Class<?>[] types = {long.class};
+        for (long day : new long[] {0L, 24000L * 7, -24000L, -24000L * 7}) {
+            assertEquals(1f, call("air.AirFog", "dawn", types, day));
+            assertEquals(0.5f, call("air.AirFog", "dawn", types, day + 1250));
+            assertEquals(0.5f, call("air.AirFog", "dawn", types, day + 23250));
+            for (long t = 2500; t <= 22500; t += 500) {
+                assertEquals(0f, call("air.AirFog", "dawn", types, day + t), "time " + (day + t));
+            }
+        }
+    }
+
     @Test
     void theNightPhotoLoadsOnceTheSunIsLow() throws Exception {
         Class<?>[] types = {float.class};

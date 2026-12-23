@@ -169,7 +169,8 @@ public final class DhSurfacePass {
                 int texture;
                 try {
                     texture = SAMPLERS.get(i).texture.getAsInt();
-                } catch (RuntimeException e) {
+                } catch (RuntimeException | LinkageError e) {
+                    com.solarbiscuit.atmosphera.lib.util.FaultLog.once("Distant Horizons surface texture " + i, "its effect is missing on the LODs", e);
                     texture = 0;
                 }
                 bind(SAMPLER_UNITS[i], texture);

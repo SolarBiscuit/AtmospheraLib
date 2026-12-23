@@ -417,6 +417,11 @@ public final class FrameUniforms {
         return Minecraft.getInstance().getFrameTime();
     }
 
+    /** The part of the day gone, 0 to 1; 0.19.2 (CN-LIB-1): for a day time below 0 too (an edited save, another mod). */
+    static float dayFraction(long dayTime) {
+        return (float) (Math.floorMod(dayTime, 24000L) / 24000.0);
+    }
+
     private static void writeTime(float[] out) {
         ClientLevel level = Minecraft.getInstance().level;
         out[0] = (float) ((System.nanoTime() / 1.0e9) % 3600.0);
@@ -424,7 +429,7 @@ public final class FrameUniforms {
             float partial = partialTick();
             // Smoothed world clock: raw game time races when an integrated server catches up (see AtmosClock).
             out[1] = (float) (com.solarbiscuit.atmosphera.lib.wind.AtmosClock.worldSeconds(level, partial) % 3600.0);
-            out[2] = (float) ((level.getDayTime() % 24000L) / 24000.0);
+            out[2] = dayFraction(level.getDayTime());
             out[3] = level.getRainLevel(partial);
             double held = com.solarbiscuit.atmosphera.lib.wind.AtmosClock.overrideSeconds();
             if (!Double.isNaN(held)) {

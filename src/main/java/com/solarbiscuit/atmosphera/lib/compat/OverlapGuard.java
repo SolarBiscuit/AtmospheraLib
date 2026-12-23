@@ -31,6 +31,7 @@ public final class OverlapGuard {
             try {
                 return me.jellysquid.mods.sodium.client.SodiumClientMod.options().performance.useCompactVertexFormat;
             } catch (Throwable e) {
+                com.solarbiscuit.atmosphera.lib.util.FaultLog.once("Reading the vertex format option", "the full format is assumed", e);
                 return false;
             }
         }

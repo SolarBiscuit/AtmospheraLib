@@ -226,6 +226,13 @@ public final class AtmosClient {
         if (event.phase == TickEvent.Phase.END) {
             AtmosState.tick(ticks++);
             StatusCommand.tick();
+            if (ticks % 200 == 0) { // every ten seconds
+                net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+                if (mc.level != null && mc.player != null) {
+                    com.solarbiscuit.atmosphera.lib.mesh.FluidSections.prune(mc.player.chunkPosition().x,
+                            mc.player.chunkPosition().z, mc.options.renderDistance().get());
+                }
+            }
             boolean reload = false;
             while (RELOAD_KEY.consumeClick()) {
                 reload = true; // 0.18.0 (CORE-022): one reload, however often the key was pressed

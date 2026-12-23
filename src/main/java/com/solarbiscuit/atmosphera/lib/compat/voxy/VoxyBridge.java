@@ -370,8 +370,9 @@ public final class VoxyBridge {
             try {
                 bits |= entry.hook().lodMaterialBits(state);
                 shape |= entry.hook().lodShape(state);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 // A broken hook only loses its own bits
+                com.solarbiscuit.atmosphera.lib.util.FaultLog.once(entry.hook().getClass().getName(), "its effect is missing on LOD blocks", e);
             }
         }
         FluidState fluid = state.getFluidState();
@@ -379,8 +380,9 @@ public final class VoxyBridge {
             for (MeshHooks.FluidEntry entry : MeshHooks.fluidHooks()) {
                 try {
                     bits |= entry.hook().lodMaterialBits(fluid);
-                } catch (RuntimeException e) {
+                } catch (RuntimeException | LinkageError e) {
                     // as above
+                    com.solarbiscuit.atmosphera.lib.util.FaultLog.once(entry.hook().getClass().getName(), "its effect is missing on LOD water", e);
                 }
             }
         }
