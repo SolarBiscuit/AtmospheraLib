@@ -85,6 +85,57 @@ class LumisLogicTest {
         assertEquals(0, clamp.invoke(null, Float.NaN));
     }
 
+    /** CN-X-3 (Lumis 0.18.5): the bloom's sun core covers the drawn sun, so it has to grow and shrink with it. */
+    @Test
+    void theBloomsSunFollowsTheSkyModsSun() throws Exception {
+        Method scale = method("post.LensEffects", "sunScale", boolean.class, float.class);
+        assertEquals(1f, scale.invoke(null, true, (float) Math.toRadians(0.75 * 1.0)), "100% is the picture of 0.18.3");
+        assertEquals(0.5f, (float) scale.invoke(null, true, (float) Math.toRadians(0.75 * 0.5)), 1e-6f);
+        assertEquals(2f, (float) scale.invoke(null, true, (float) Math.toRadians(0.75 * 2.0)), 1e-6f);
+        assertEquals(1f, scale.invoke(null, false, (float) Math.atan(0.075)), "vanilla's sun keeps its core");
+    }
+
+    /** Plays frames through the lightmap watch: how long it says the grading is missing, in seconds, at its worst. */
+    private static double missing(double[] frameSeconds, boolean graded) throws Exception {
+        Method next = method("lightmap.LightmapGrader", "missingSince", long.class, long.class, long.class, long.class);
+        long now = -5_000_000_000L; // nanoTime may be negative, and passes 0 here
+        long since = now;
+        long look = now;
+        long gradedAt = 0L;
+        double worst = 0.0;
+        for (double seconds : frameSeconds) {
+            gradedAt = graded ? now + 1_000_000L : gradedAt; // the update comes early in the frame
+            now += (long) (seconds * 1e9);
+            since = (long) next.invoke(null, since, look, gradedAt, now);
+            look = now;
+            worst = Math.max(worst, (now - since) / 1e9);
+        }
+        return worst;
+    }
+
+    private static double[] frames(int count, double seconds) {
+        double[] out = new double[count];
+        java.util.Arrays.fill(out, seconds);
+        return out;
+    }
+
+    /** CN-LUM-1 (Lumis 0.18.6): the first frame in a world compiles shaders for seconds; that is no replaced lightmap. */
+    @Test
+    void oneLongFrameIsNoReplacedLightmap() throws Exception {
+        assertTrue(missing(new double[] {10.0}, true) < 3.0, "graded, then a long compile");
+        assertTrue(missing(new double[] {10.0}, false) < 3.0, "a long frame before the first update");
+        assertTrue(missing(new double[] {10.0, 0.016, 10.0, 0.016, 10.0}, false) < 3.0);
+        assertTrue(missing(frames(100, 0.5), true) < 3.0, "slow, but graded every frame");
+    }
+
+    @Test
+    void aReplacedLightmapIsStillReportedAfterThreeSecondsOfPlay() throws Exception {
+        assertTrue(missing(frames(150, 1.0 / 60.0), false) < 3.0, "2.5 s");
+        assertTrue(missing(frames(200, 1.0 / 60.0), false) > 3.0, "3.3 s at 60 frames a second");
+        assertTrue(missing(frames(1000, 1.0 / 300.0), false) > 3.0, "3.3 s at 300 frames a second");
+        assertTrue(missing(frames(40, 0.5), false) > 3.0, "slow play takes 30 frames");
+    }
+
     @Test
     void leavingAWorldForgetsItsGrading() throws Exception {
         field("lightmap.LightmapGrader", "gradedValid").setBoolean(null, true);
