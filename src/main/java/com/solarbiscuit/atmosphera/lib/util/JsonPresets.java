@@ -73,7 +73,7 @@ public final class JsonPresets {
         return Float.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
     }
 
-    /** A colour string ({@link Colors#parseRgb}) as {r, g, b} of 0..1, or {@code fallback}. */
+    /** A color string ({@link Colors#parseRgb}) as {r, g, b} of 0..1, or {@code fallback}. */
     public static float[] color(JsonObject json, String key, float[] fallback) {
         JsonElement e = json.get(key);
         if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isString()) {

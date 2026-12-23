@@ -12,10 +12,10 @@ import java.nio.ByteBuffer;
 /**
  * Saves the GL state a fullscreen pass usually changes and puts it back exactly, so vanilla's {@code GlStateManager}
  * cache stays true: draw and read framebuffers, program, active texture unit, viewport, blend (enable and functions), depth test,
- * depth mask, cull, scissor (enable and box), stencil and colour mask. Texture bindings are not saved: passes use units 12 to 15, which
+ * depth mask, cull, scissor (enable and box), stencil and color mask. Texture bindings are not saved: passes use units 12 to 15, which
  * {@code GlStateManager} does not track, and leave them bound to 0. Render thread only.
  * <pre>
- * GlStateSnapshot saved = GlStateSnapshot.save();   // also disables depth/cull/scissor/stencil/blend, full colour mask
+ * GlStateSnapshot saved = GlStateSnapshot.save();   // also disables depth/cull/scissor/stencil/blend, full color mask
  * ... draw ...
  * saved.restore();
  * </pre>
@@ -59,7 +59,7 @@ public final class GlStateSnapshot {
     private GlStateSnapshot() {
     }
 
-    /** Saves, then sets a neutral state: no depth test or writes, no cull/scissor/stencil/blend, full colour mask. */
+    /** Saves, then sets a neutral state: no depth test or writes, no cull/scissor/stencil/blend, full color mask. */
     public static GlStateSnapshot save() {
         GlStateSnapshot s = pooled > 0 ? pool[--pooled] : new GlStateSnapshot();
         // 0.17.9 (deep-dive GPU-001/018): inside another snapshot the outer save already changed blend, depth, cull and

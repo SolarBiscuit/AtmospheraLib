@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.Unique;
  * Material variants that carry Atmosphera bits in material bits 3-7. Sodium only uses a Material's
  * {@code pass} to pick buffers and its {@code bits()} when encoding vertices, so a variant behaves exactly like
  * its base apart from the extra bits. The 32 variants are built at once and published through a volatile field,
- * so chunk-builder threads never see a half-initialised one.
+ * so chunk-builder threads never see a half-initialized one.
  */
 @Mixin(value = Material.class, remap = false)
 public abstract class MaterialMixin implements AtmosMaterial {

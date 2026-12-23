@@ -108,7 +108,7 @@ public final class DebugFeatures {
                     try {
                         if (stageTarget.ensure(com.solarbiscuit.atmosphera.lib.gpu.RenderTargets.scene())) {
                             stageTarget.bindWrite();
-                            // glClearBuffer leaves the clear colour state alone.
+                            // glClearBuffer leaves the clear color state alone.
                             org.lwjgl.opengl.GL30C.glClearBufferfv(org.lwjgl.opengl.GL11C.GL_COLOR, 0, STAGE_CLEAR);
                         }
                     } finally {

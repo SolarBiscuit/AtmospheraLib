@@ -16,12 +16,12 @@ import java.nio.ByteBuffer;
  * <ul>
  *   <li>{@link #scene()}: the framebuffer the world is being drawn into when the pass runs (normally Minecraft's main
  *       target, but render-scale and similar mods draw the level into their own and copy it to the main one later),
- *       with its depth and colour textures and size, asked from GL and cached per framebuffer.</li>
- *   <li>{@link #bindColorOnly(Scene)}: a framebuffer whose only attachment is the scene's colour texture, so a
+ *       with its depth and color textures and size, asked from GL and cached per framebuffer.</li>
+ *   <li>{@link #bindColorOnly(Scene)}: a framebuffer whose only attachment is the scene's color texture, so a
  *       composite can sample the scene depth texture without a feedback loop.</li>
- *   <li>{@link Target}: off-screen colour targets sized as a fraction of the scene, reallocated when it changes.</li>
+ *   <li>{@link Target}: off-screen color targets sized as a fraction of the scene, reallocated when it changes.</li>
  * </ul>
- * Formats are GL 3.3 colour-renderable on every vendor: {@code GL_RGBA16F}, {@code GL_RGBA8}, {@code GL_R16F},
+ * Formats are GL 3.3 color-renderable on every vendor: {@code GL_RGBA16F}, {@code GL_RGBA8}, {@code GL_R16F},
  * {@code GL_RG16F}. Texture memory is reported to {@link GpuResources} for {@code /atmosphera status}. Render thread only.
  */
 public final class RenderTargets {
@@ -29,7 +29,7 @@ public final class RenderTargets {
      * The framebuffer being drawn into, as found when a pass starts.
      *
      * @param depthTexture 0 when the depth attachment is not a texture (then nothing can read it)
-     * @param colorTexture 0 when colour attachment 0 is not a texture
+     * @param colorTexture 0 when color attachment 0 is not a texture
      * @param isMain       whether it is Minecraft's main render target
      */
     public record Scene(int framebuffer, int depthTexture, int colorTexture, int width, int height, boolean isMain) {
@@ -124,8 +124,8 @@ public final class RenderTargets {
         if (cached.equals(before)) {
             return cached;
         }
-        AtmospheraLib.LOGGER.info("Post passes draw into framebuffer {}{} ({}x{}): depth {} 0x{} compare 0x{}, colour {}; "
-                        + "main target is framebuffer {} ({}x{}, depth {}, colour {})", fbo, cached.isMain() ? " (main)" : "",
+        AtmospheraLib.LOGGER.info("Post passes draw into framebuffer {}{} ({}x{}): depth {} 0x{} compare 0x{}, color {}; "
+                        + "main target is framebuffer {} ({}x{}, depth {}, color {})", fbo, cached.isMain() ? " (main)" : "",
                 width, height, depthType == GL11C.GL_TEXTURE ? "texture " + depthName : "type 0x" + Integer.toHexString(depthType),
                 Integer.toHexString(depthFormat), Integer.toHexString(compare),
                 colorType == GL11C.GL_TEXTURE ? "texture " + colorName : "type 0x" + Integer.toHexString(colorType),
@@ -134,15 +134,15 @@ public final class RenderTargets {
     }
 
     /**
-     * Binds a framebuffer whose only attachment is the scene's colour texture and sets the viewport to the scene size.
-     * Returns false (nothing bound) when the scene has no colour texture or the framebuffer is incomplete.
+     * Binds a framebuffer whose only attachment is the scene's color texture and sets the viewport to the scene size.
+     * Returns false (nothing bound) when the scene has no color texture or the framebuffer is incomplete.
      */
     public static boolean bindColorOnly(Scene scene) {
         if (scene.colorTexture() == 0) {
             return false;
         }
         if (colorFbo == 0) {
-            colorFbo = GpuResources.framebuffer("scene colour (no depth)");
+            colorFbo = GpuResources.framebuffer("scene color (no depth)");
         }
         // Read and draw, so the scene framebuffer (whose depth the pass samples) is not left bound for reading.
         GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, colorFbo);
@@ -157,7 +157,7 @@ public final class RenderTargets {
             colorFboHeight = scene.height();
             int status = GL30C.glCheckFramebufferStatus(GL30C.GL_DRAW_FRAMEBUFFER);
             if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
-                AtmospheraLib.LOGGER.warn("Scene colour framebuffer incomplete: 0x{}", Integer.toHexString(status));
+                AtmospheraLib.LOGGER.warn("Scene color framebuffer incomplete: 0x{}", Integer.toHexString(status));
                 colorFboTexture = 0;
                 GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, scene.framebuffer()); // 0.18.0 (GPU-016): as documented
                 return false;
@@ -244,7 +244,7 @@ public final class RenderTargets {
         }
     }
 
-    /** One colour texture with its framebuffer. */
+    /** One color texture with its framebuffer. */
     public static final class Target {
         private final String owner;
         private final int divisor;

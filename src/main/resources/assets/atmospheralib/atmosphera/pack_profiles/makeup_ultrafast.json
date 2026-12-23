@@ -1,7 +1,7 @@
 {
   "name": "MakeUp UltraFast",
   "match": "(?i)^MakeUp",
-  "_source": "shaders/lib/config.glsl, 9.5e (docs/OCULUS-FORK-INVESTIGATION.md 7.3). No caustics or coloured light code in the pack.",
+  "_source": "shaders/lib/config.glsl, 9.5e (docs/OCULUS-FORK-INVESTIGATION.md 7.3). No caustics or colored light code in the pack.",
   "defaults": {
     "WAVING": "1", "VANILLA_WATER": "false", "FOG_ACTIVE": "true", "VOL_LIGHT": "1"
   },

@@ -38,7 +38,7 @@ import java.util.Set;
  * 0.12.1: the lib drives the field itself ({@link #frame}, at the frame start): it follows the camera, keeps the texture
  * current and asks NeoVoxy for one rebuild when the field starts and after a level change (reports come only from
  * builds). Users no longer call {@link #update} or ask for that rebuild. Derived data is rebuilt when {@link #uploads}
- * changes, against the uploaded window centre ({@link #uploadedCentreCellX}).
+ * changes, against the uploaded window center ({@link #uploadedCenterCellX}).
  * <p>
  * 0.13.0: Distant Horizons is a source too ({@code compat.dh.DhTerrainFeed}: one column of DH's terrain repository per
  * cell, read on a worker thread and handed in with {@link #offerCell}). Render thread, except the reports.
@@ -48,7 +48,7 @@ public final class LodTerrain {
     public static final int N = 256;
     private static final int TILE = 32;
     private static final int KEEP_BLOCKS = 3072;
-    private static final int RECENTRE_CELLS = 16;
+    private static final int RECENTER_CELLS = 16;
     private static final int REPORT_BUDGET = 512;
     private static final long UPLOAD_INTERVAL_NS = 200_000_000L;
     private static final short NONE = Short.MIN_VALUE;
@@ -94,16 +94,16 @@ public final class LodTerrain {
     private static boolean hooked;
     private static long updatedFrame = Long.MIN_VALUE;
 
-    private static int centreCellX = Integer.MIN_VALUE;
-    private static int centreCellZ;
+    private static int centerCellX = Integer.MIN_VALUE;
+    private static int centerCellZ;
     /**
-     * 0.13.12 (TA-10.2): the window centre for the mesh threads, (x &lt;&lt; 32 | z) in cells, {@link #NO_CENTRE} for none;
+     * 0.13.12 (TA-10.2): the window center for the mesh threads, (x &lt;&lt; 32 | z) in cells, {@link #NO_CENTER} for none;
      * one volatile long, so x and z are never torn apart.
      */
-    private static final long NO_CENTRE = Long.MIN_VALUE;
-    private static volatile long sharedCentre = NO_CENTRE;
+    private static final long NO_CENTER = Long.MIN_VALUE;
+    private static volatile long sharedCenter = NO_CENTER;
     /** A section this much (blocks) past the kept range is still taken: the camera may move before it is applied. */
-    private static final int OFFER_MARGIN = RECENTRE_CELLS * CELL;
+    private static final int OFFER_MARGIN = RECENTER_CELLS * CELL;
     /** Interleaved (top, water) per texel, toroidal. */
     private static float[] window;
     private static final boolean[] DIRTY_ROWS = new boolean[N];
@@ -116,7 +116,7 @@ public final class LodTerrain {
     private static FloatBuffer upload;
     private static long uploadedAt;
     private static long uploadedRevision = -1;
-    /** 0.12.1: texture uploads so far, and the window centre the texture holds (it lags the CPU window by &lt;= 200 ms). */
+    /** 0.12.1: texture uploads so far, and the window center the texture holds (it lags the CPU window by &lt;= 200 ms). */
     private static long uploads;
     private static int uploadedCellX = Integer.MIN_VALUE;
     private static int uploadedCellZ;
@@ -143,8 +143,8 @@ public final class LodTerrain {
             wanted = true;
             window = new float[N * N * 2];
             Arrays.fill(window, EMPTY);
-            centreCellX = Integer.MIN_VALUE;
-            sharedCentre = NO_CENTRE;
+            centerCellX = Integer.MIN_VALUE;
+            sharedCenter = NO_CENTER;
             rebuildWanted = true;
         }
         return started && available();
@@ -201,13 +201,13 @@ public final class LodTerrain {
         }
         // 0.13.12 (TA-10.2): a section wholly outside the kept range is dropped here, before its arrays are copied
         // (merge() would drop every cell of it later anyway).
-        long centre = sharedCentre;
-        if (centre != NO_CENTRE) {
+        long center = sharedCenter;
+        if (center != NO_CENTER) {
             int size = 32 << lod;
             int ox = (sx << 5) << lod;
             int oz = (sz << 5) << lod;
-            int cx = (int) (centre >> 32) * CELL;
-            int cz = (int) centre * CELL;
+            int cx = (int) (center >> 32) * CELL;
+            int cz = (int) center * CELL;
             int dx = Math.max(Math.max(ox - cx, cx - (ox + size - 1)), 0);
             int dz = Math.max(Math.max(oz - cz, cz - (oz + size - 1)), 0);
             if (dx > KEEP_BLOCKS + OFFER_MARGIN || dz > KEEP_BLOCKS + OFFER_MARGIN) {
@@ -286,7 +286,7 @@ public final class LodTerrain {
         }
         net.minecraft.world.phys.Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
         update(camera.x, camera.z);
-        com.solarbiscuit.atmosphera.lib.compat.dh.DhTerrainFeed.follow(centreCellX, centreCellZ);
+        com.solarbiscuit.atmosphera.lib.compat.dh.DhTerrainFeed.follow(centerCellX, centerCellZ);
     }
 
     /**
@@ -301,9 +301,9 @@ public final class LodTerrain {
         updatedFrame = frame;
         int camCellX = Math.floorDiv((int) Math.floor(camX), CELL);
         int camCellZ = Math.floorDiv((int) Math.floor(camZ), CELL);
-        if (centreCellX == Integer.MIN_VALUE || Math.abs(camCellX - centreCellX) >= RECENTRE_CELLS
-                || Math.abs(camCellZ - centreCellZ) >= RECENTRE_CELLS) {
-            recentre(camCellX - Math.floorMod(camCellX, RECENTRE_CELLS), camCellZ - Math.floorMod(camCellZ, RECENTRE_CELLS));
+        if (centerCellX == Integer.MIN_VALUE || Math.abs(camCellX - centerCellX) >= RECENTER_CELLS
+                || Math.abs(camCellZ - centerCellZ) >= RECENTER_CELLS) {
+            recenter(camCellX - Math.floorMod(camCellX, RECENTER_CELLS), camCellZ - Math.floorMod(camCellZ, RECENTER_CELLS));
         }
         for (int i = 0; i < REPORT_BUDGET; i++) {
             Report r = REPORTS.poll();
@@ -350,12 +350,12 @@ public final class LodTerrain {
 
     private static float read(int blockX, int blockZ, int channel) {
         float[] w = window;
-        if (w == null || centreCellX == Integer.MIN_VALUE) {
+        if (w == null || centerCellX == Integer.MIN_VALUE) {
             return Float.NaN;
         }
         int cx = Math.floorDiv(blockX, CELL);
         int cz = Math.floorDiv(blockZ, CELL);
-        if (Math.abs(cx - centreCellX) >= N / 2 || Math.abs(cz - centreCellZ) >= N / 2) {
+        if (Math.abs(cx - centerCellX) >= N / 2 || Math.abs(cz - centerCellZ) >= N / 2) {
             return Float.NaN;
         }
         float v = w[((cz & (N - 1)) * N + (cx & (N - 1))) * 2 + channel];
@@ -386,21 +386,33 @@ public final class LodTerrain {
         return revision;
     }
 
-    /** The world x (blocks) of the window centre's cell corner; texel of a block = floorDiv(block, CELL) & 255. */
+    /** The world x (blocks) of the window center's cell corner; texel of a block = floorDiv(block, CELL) & 255. */
+    public static double centerX() {
+        return centerCellX == Integer.MIN_VALUE ? 0.0 : centerCellX * (double) CELL;
+    }
+
+    public static double centerZ() {
+        return centerCellX == Integer.MIN_VALUE ? 0.0 : centerCellZ * (double) CELL;
+    }
+
+    /** The name until 0.19.0; use {@link #centerX}. Goes with the family-wide spelling pass. */
+    @Deprecated
     public static double centreX() {
-        return centreCellX == Integer.MIN_VALUE ? 0.0 : centreCellX * (double) CELL;
+        return centerX();
     }
 
+    /** The name until 0.19.0; use {@link #centerZ}. Goes with the family-wide spelling pass. */
+    @Deprecated
     public static double centreZ() {
-        return centreCellX == Integer.MIN_VALUE ? 0.0 : centreCellZ * (double) CELL;
+        return centerZ();
     }
 
-    public static int centreCellX() {
-        return centreCellX;
+    public static int centerCellX() {
+        return centerCellX;
     }
 
-    public static int centreCellZ() {
-        return centreCellZ;
+    public static int centerCellZ() {
+        return centerCellZ;
     }
 
     /** 0.12.1: texture uploads so far: rebuild what is derived from {@link #texture} when it changes. */
@@ -408,18 +420,42 @@ public final class LodTerrain {
         return uploads;
     }
 
-    /** 0.12.1: the window centre cell the texture holds ({@code Integer.MIN_VALUE} before the first upload). */
-    public static int uploadedCentreCellX() {
+    /** 0.12.1: the window center cell the texture holds ({@code Integer.MIN_VALUE} before the first upload). */
+    public static int uploadedCenterCellX() {
         return uploadedCellX;
     }
 
-    public static int uploadedCentreCellZ() {
+    public static int uploadedCenterCellZ() {
         return uploadedCellZ;
     }
 
+    /** The name until 0.19.0; use {@link #centerCellX}. Goes with the family-wide spelling pass. */
+    @Deprecated
+    public static int centreCellX() {
+        return centerCellX();
+    }
+
+    /** The name until 0.19.0; use {@link #centerCellZ}. Goes with the family-wide spelling pass. */
+    @Deprecated
+    public static int centreCellZ() {
+        return centerCellZ();
+    }
+
+    /** The name until 0.19.0; use {@link #uploadedCenterCellX}. Goes with the family-wide spelling pass. */
+    @Deprecated
+    public static int uploadedCentreCellX() {
+        return uploadedCenterCellX();
+    }
+
+    /** The name until 0.19.0; use {@link #uploadedCenterCellZ}. Goes with the family-wide spelling pass. */
+    @Deprecated
+    public static int uploadedCentreCellZ() {
+        return uploadedCenterCellZ();
+    }
+
     /**
-     * 0.12.1: the {@code atmos_LodTerrain} frame slot: xy the uploaded window's centre corner minus the camera (blocks),
-     * z the centre texel packed as (x &amp; 255) + 256 * (z &amp; 255), w 1 while the texture is live (0 otherwise).
+     * 0.12.1: the {@code atmos_LodTerrain} frame slot: xy the uploaded window's center corner minus the camera (blocks),
+     * z the center texel packed as (x &amp; 255) + 256 * (z &amp; 255), w 1 while the texture is live (0 otherwise).
      */
     public static void writeSlot(float[] out) {
         if (texture == 0 || uploadedRevision < 0 || uploadedCellX == Integer.MIN_VALUE || !running()) {
@@ -472,8 +508,8 @@ public final class LodTerrain {
         REPORTS.clear();
         CELLS.clear();
         TILES.clear();
-        centreCellX = Integer.MIN_VALUE;
-        sharedCentre = NO_CENTRE;
+        centerCellX = Integer.MIN_VALUE;
+        sharedCenter = NO_CENTER;
         if (window != null) {
             Arrays.fill(window, EMPTY);
         }
@@ -580,8 +616,8 @@ public final class LodTerrain {
     }
 
     private static void merge(int cellX, int cellZ, short top, short water, byte lod, short sy) {
-        if (centreCellX != Integer.MIN_VALUE && (Math.abs((cellX - centreCellX) * CELL) > KEEP_BLOCKS
-                || Math.abs((cellZ - centreCellZ) * CELL) > KEEP_BLOCKS)) {
+        if (centerCellX != Integer.MIN_VALUE && (Math.abs((cellX - centerCellX) * CELL) > KEEP_BLOCKS
+                || Math.abs((cellZ - centerCellZ) * CELL) > KEEP_BLOCKS)) {
             return;
         }
         long key = (long) Math.floorDiv(cellX, TILE) << 32 | (Math.floorDiv(cellZ, TILE) & 0xFFFFFFFFL);
@@ -619,8 +655,8 @@ public final class LodTerrain {
 
     private static void writeWindow(int cellX, int cellZ, short top, short water) {
         float[] w = window;
-        if (w == null || centreCellX == Integer.MIN_VALUE
-                || Math.abs(cellX - centreCellX) >= N / 2 || Math.abs(cellZ - centreCellZ) >= N / 2) {
+        if (w == null || centerCellX == Integer.MIN_VALUE
+                || Math.abs(cellX - centerCellX) >= N / 2 || Math.abs(cellZ - centerCellZ) >= N / 2) {
             return;
         }
         int t = ((cellZ & (N - 1)) * N + (cellX & (N - 1))) * 2;
@@ -630,10 +666,10 @@ public final class LodTerrain {
         dirty = true;
     }
 
-    private static void recentre(int cellX, int cellZ) {
-        centreCellX = cellX;
-        centreCellZ = cellZ;
-        sharedCentre = (long) cellX << 32 | (cellZ & 0xFFFFFFFFL);
+    private static void recenter(int cellX, int cellZ) {
+        centerCellX = cellX;
+        centerCellZ = cellZ;
+        sharedCenter = (long) cellX << 32 | (cellZ & 0xFFFFFFFFL);
         int keepTiles = KEEP_BLOCKS / (TILE * CELL) + 1;
         int tcx = Math.floorDiv(cellX, TILE);
         int tcz = Math.floorDiv(cellZ, TILE);
@@ -680,7 +716,7 @@ public final class LodTerrain {
         dirty = true;
     }
 
-    /** Changed texel rows only, as runs of whole rows; a recentre uploads all of them. */
+    /** Changed texel rows only, as runs of whole rows; a recenter uploads all of them. */
     private static void uploadWindow() {
         float[] w = window;
         if (w == null || texture == 0 || upload == null) {
@@ -711,8 +747,8 @@ public final class LodTerrain {
         Arrays.fill(DIRTY_ROWS, false);
         allDirty = false;
         uploadedRevision = revision;
-        uploadedCellX = centreCellX;
-        uploadedCellZ = centreCellZ;
+        uploadedCellX = centerCellX;
+        uploadedCellZ = centerCellZ;
         uploads++;
     }
 }

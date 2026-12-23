@@ -25,7 +25,7 @@ public final class DevFlags {
     public static final boolean SHOT_FILE;
     /**
      * Test screenshots without the HUD ({@code hide_gui=true}, 0.6.2): the GUI is hidden (as with F1) on every tick in
-     * a world, which also hides minimap overlays and the hand. For shots of the screen centre (sun, beams).
+     * a world, which also hides minimap overlays and the hand. For shots of the screen center (sun, beams).
      */
     public static final boolean HIDE_GUI;
     /** Caps the texture units the lib may assign ({@code max_units}, 0 = the driver's), to test the fallback (0.4.0). */
@@ -57,7 +57,7 @@ public final class DevFlags {
      */
     public static final boolean RIPPLE_LOG;
     /**
-     * Test of motion artefacts ({@code camera_sweep=FROM:TO:DEG_PER_S}, 0.14.1): from FROM to TO seconds after joining,
+     * Test of motion artifacts ({@code camera_sweep=FROM:TO:DEG_PER_S}, 0.14.1): from FROM to TO seconds after joining,
      * the rendered camera yaw sweeps back and forth 35 degrees either side at DEG_PER_S, changed every frame (a
      * command teleport turns once per tick, so temporal passes settle between turns and hide what mouse look shows).
      * Null when unset.

@@ -14,8 +14,8 @@ import java.util.regex.Pattern;
  *   <li>light: DH's packed levels ({@code vPosition.a}: block in the high nibble, sky in the low one, as NeoVoxy's light
  *       word; DH's shader calls the high nibble "skyLight", but its lightmap is Minecraft's, u = block, v = sky; 0.13.5
  *       read them the other way round) and DH's lightmap ({@code uLightMap}, sampled as DH does), so
- *       {@code f.light * f.albedo} equals DH's colour;</li>
- *   <li>albedo: DH's vertex colour (biome tint and face shade baked in) times the block-texture factor of textured
+ *       {@code f.light * f.albedo} equals DH's color;</li>
+ *   <li>albedo: DH's vertex color (biome tint and face shade baked in) times the block-texture factor of textured
  *       LODs; {@code faceShade} is 1, and {@code tint} and {@code bathyTint} are 1 except on water (0.13.13: the
  *       water's hue recovered from the albedo at vanilla water's luminance, so a biome steer such as Torrente's reads
  *       a plain biome as neutral; 1 read as a strong tint and made LOD water bright and turquoise). DH has no
@@ -81,7 +81,7 @@ public final class DhTextPatch {
             uint voxyExt_anchor(uint quadFlags) { return (quadFlags >> 8u) & 3u; }
             vec2 voxyExt_lightLevel(uint light) { return vec2((light >> 4u) & 15u, light & 15u); }
             #define VOXY_EXT_LIGHTMAP 1
-            // DH's own lookup (Minecraft's lightmap: u = block, v = sky), texel centres; level = (block, sky)
+            // DH's own lookup (Minecraft's lightmap: u = block, v = sky), texel centers; level = (block, sky)
             vec4 voxyExt_lightmap(vec2 level) {
                 return textureLod(uLightMap, (level + 0.5) / 16.0, 0.0);
             }
@@ -202,7 +202,7 @@ public final class DhTextPatch {
                         atmosF.relPos = atmosDhRelPos;
                         atmosF.geoNormal = dot(atmosDhGeo, atmosDhRelPos) > 0.0 ? -atmosDhGeo : atmosDhGeo;
                         atmosF.albedo = vec4(atmosDhAlbedo.rgb * atmosDhTex, atmosDhAlbedo.a);
-                        // 0.13.13: water's biome colour is baked into DH's albedo: take its hue at the luminance of
+                        // 0.13.13: water's biome color is baked into DH's albedo: take its hue at the luminance of
                         // vanilla water (0.247, 0.463, 0.894; Rec. 709 0.448), so a plain biome reads as vanilla water.
                         atmosF.tint = (atmosDhFlat.y & VOXY_EXT_QUAD_WATER) != 0u
                                 ? clamp(atmosDhAlbedo.rgb * (0.448 / max(dot(atmosDhAlbedo.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3)), 0.0, 1.0)

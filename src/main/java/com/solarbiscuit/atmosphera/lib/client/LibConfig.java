@@ -19,7 +19,7 @@ public final class LibConfig {
     public static AtmosOption<com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.Mode> voxyBackend;
     /** 0.12.0: Distant Horizons support (AUTO/OFF, restart). */
     public static AtmosOption<com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.Mode> dhSupport;
-    /** 0.12.0: the LOD surface pass over DH's colour. 0.13.0: unused by the family (the DH terrain program replaces it). */
+    /** 0.12.0: the LOD surface pass over DH's color. 0.13.0: unused by the family (the DH terrain program replaces it). */
     public static AtmosOption<Boolean> dhSurfacePass;
     /** 0.13.0: the family's LOD shading inside Distant Horizons' terrain program (compat.dh.DhTerrainProgram). */
     public static AtmosOption<Boolean> dhTerrainProgram;
@@ -66,7 +66,7 @@ public final class LibConfig {
                         + "each keeps its own switch) runs inside Distant Horizons' terrain shader, as on "
                         + "NeoVoxy. Off: DH's LODs keep DH's own look. Never with a shaderpack.");
         dhSurfacePass = config.toggle("dh_surface_pass", true, ChangeTier.LIVE, "Distant Horizons surface pass",
-                "Older way to shade Distant Horizons' LOD terrain: one pass over DH's colour before DH draws it, for "
+                "Older way to shade Distant Horizons' LOD terrain: one pass over DH's color before DH draws it, for "
                         + "add-ons that register LOD surface snippets. The Atmosphera mods use the DH terrain shader "
                         + "instead (dh_terrain_program). Runs only without a shaderpack.");
         if (DEBUG_FEATURES) {
@@ -74,7 +74,7 @@ public final class LibConfig {
             debugLeaf = config.featureSwitch("leaf_wave", false, "Debug: leaf wave + tint",
                     "Marks leaves with a material bit, sways them with the wind uniform and tints them magenta.");
             debugWater = config.featureSwitch("water_depth", false, "Debug: water depth ramp",
-                    "Marks water with a material bit and colours it from cyan (thin) to navy (thick) using the scene depth copy.");
+                    "Marks water with a material bit and colors it from cyan (thin) to navy (thick) using the scene depth copy.");
             debugLight = config.featureSwitch("light_bits", false, "Debug: light bits",
                     "Marks light-emitting blocks with light bits: orange on the top half, red on the bottom half (per-vertex bits).");
         }

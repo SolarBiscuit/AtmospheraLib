@@ -56,7 +56,7 @@ public final class VoxyBridge {
     }
 
     private static volatile Backend backend;
-    private static String status = "not initialised";
+    private static String status = "not initialized";
     private static long signature;
     private static final float[] LOD = new float[4];
 

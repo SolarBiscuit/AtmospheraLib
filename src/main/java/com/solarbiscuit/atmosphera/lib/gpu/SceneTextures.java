@@ -14,7 +14,7 @@ import java.nio.ByteBuffer;
  * <ul>
  *   <li>depth (texture unit {@link #DEPTH_UNIT}, sampler {@code atmos_SceneDepth}): how far the geometry behind water
  *       is, for absorption, foam, caustic fade;</li>
- *   <li>colour (unit {@link #COLOR_UNIT}, sampler {@code atmos_SceneColor}): what lies behind, for refraction.</li>
+ *   <li>color (unit {@link #COLOR_UNIT}, sampler {@code atmos_SceneColor}): what lies behind, for refraction.</li>
  * </ul>
  * A copy is needed because the translucent pass still depth-tests against (and writes to) the live buffers.
  * Each copy exists only while an active feature declares it needs it ({@code Uses.SCENE_DEPTH} / {@code SCENE_COLOR});
@@ -31,7 +31,7 @@ public final class SceneTextures {
     private static final int FORMAT_RECHECK = 600;
 
     private static final Copy DEPTH = new Copy("scene depth", true);
-    private static final Copy COLOR = new Copy("scene colour", false);
+    private static final Copy COLOR = new Copy("scene color", false);
 
     /** 0.17.4 (T-16): features that read the copies only on fluid surfaces their fluid hook marks. */
     private static final java.util.Set<com.solarbiscuit.atmosphera.lib.feature.AtmosFeature> FLUID_ONLY =
@@ -67,7 +67,7 @@ public final class SceneTextures {
         return DEPTH.valid ? DEPTH.texture : 0;
     }
 
-    /** The opaque scene's colour copy (RGBA8, linear filtering) as a texture (0.9.1), or 0 while it is not valid. */
+    /** The opaque scene's color copy (RGBA8, linear filtering) as a texture (0.9.1), or 0 while it is not valid. */
     public static int colorTexture() {
         return COLOR.valid ? COLOR.texture : 0;
     }
@@ -210,7 +210,7 @@ public final class SceneTextures {
 
     public static String describe() {
         long all = copyFrames + skippedFrames;
-        return "depth " + DEPTH.describe() + ", colour " + COLOR.describe() + (all == 0 ? "" : ", skipped in "
+        return "depth " + DEPTH.describe() + ", color " + COLOR.describe() + (all == 0 ? "" : ", skipped in "
                 + Math.round(100.0 * skippedFrames / all) + "% of frames (no water on screen; kept for water on screen "
                 + Math.round(100.0 * keptByWater / all) + "%, for a feature " + Math.round(100.0 * keptByFeature / all)
                 + "%; " + com.solarbiscuit.atmosphera.lib.mesh.FluidSections.marked() + " sections hold water)");
@@ -238,7 +238,7 @@ public final class SceneTextures {
         private int formatHeight;
         private int formatCached;
         private int formatAge;
-        /** Source format the copy was allocated for (the colour copy itself is always RGBA8). */
+        /** Source format the copy was allocated for (the color copy itself is always RGBA8). */
         private int allocatedFrom;
 
         Copy(String label, boolean depth) {
@@ -318,7 +318,7 @@ public final class SceneTextures {
             }
         }
 
-        /** One synchronous centre-pixel comparison after each allocation; switches to glCopyTexSubImage2D on mismatch. */
+        /** One synchronous center-pixel comparison after each allocation; switches to glCopyTexSubImage2D on mismatch. */
         private void verify(int source, int w, int h) {
             int error = GL11C.glGetError();
             float[] src = new float[1];
@@ -378,7 +378,7 @@ public final class SceneTextures {
                         : stencil ? GL30C.GL_UNSIGNED_INT_24_8 : GL11C.GL_FLOAT;
                 attachment = stencil ? GL30C.GL_DEPTH_STENCIL_ATTACHMENT : GL30C.GL_DEPTH_ATTACHMENT;
             } else {
-                // Colour blits convert formats, so a plain RGBA8 copy is enough for refraction.
+                // Color blits convert formats, so a plain RGBA8 copy is enough for refraction.
                 format = GL11C.GL_RGBA8;
                 pixelFormat = GL11C.GL_RGBA;
                 pixelType = GL11C.GL_UNSIGNED_BYTE;

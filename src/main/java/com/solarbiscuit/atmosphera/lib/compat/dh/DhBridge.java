@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * Distant Horizons for the Atmosphera mods (0.7.0 depth; 0.12.0 events, fog and the surface pass). DH draws its LODs
- * into a colour and a depth texture of its own, with its own projection (other near and far planes), then composites
+ * into a color and a depth texture of its own, with its own projection (other near and far planes), then composites
  * them into the frame. Everything is reached by reflection, except the listeners ({@link DhRenderListener},
  * {@link DhEventListeners}), which are compiled against stand-ins of DH API classes ({@code src/stubs}) and loaded
  * only when DH is installed.
@@ -22,7 +22,7 @@ import java.util.List;
  *       ({@code DhApiColorDepthTextureCreatedEvent}) or unloads a level, not polled every 60 frames (still the
  *       fallback when the event cannot be bound).</li>
  *   <li><b>Fog</b> (0.12.0): while a {@link com.solarbiscuit.atmosphera.lib.compat.lod.LodFogChain} provider owns the
- *       LOD fog (Atmosphera's haze), DH's own fog is cancelled ({@code DhApiBeforeFogRenderEvent}), so the LODs are not
+ *       LOD fog (Atmosphera's haze), DH's own fog is canceled ({@code DhApiBeforeFogRenderEvent}), so the LODs are not
  *       fogged twice.</li>
  *   <li><b>Surface pass</b> (0.12.0): {@link DhSurfacePass} runs on {@code DhApiBeforeApplyShaderRenderEvent}, after
  *       DH drew and fogged its LODs and before it composites them.</li>
@@ -32,7 +32,7 @@ import java.util.List;
 public final class DhBridge {
     public enum Mode { AUTO, OFF }
 
-    private static boolean initialised;
+    private static boolean initialized;
     private static boolean available;
     private static Object renderProxy;
     private static Method depthTextureMethod;
@@ -71,10 +71,10 @@ public final class DhBridge {
 
     /** Client setup: binds the listeners when DH is installed. Safe to call more than once. */
     public static synchronized void init() {
-        if (initialised) {
+        if (initialized) {
             return;
         }
-        initialised = true;
+        initialized = true;
         if (!AtmosCompat.isLoaded("distanthorizons")) {
             return;
         }
@@ -181,13 +181,19 @@ public final class DhBridge {
         return depthTexture;
     }
 
-    /** 0.12.0: DH's LOD colour texture (before DH composites it), or 0 while DH does not render. Render thread. */
-    public static int colourTexture(long frame) {
+    /** 0.12.0: DH's LOD color texture (before DH composites it), or 0 while DH does not render. Render thread. */
+    public static int colorTexture(long frame) {
         if (!rendering(frame)) {
             return 0;
         }
         refreshTextures();
         return colorTexture;
+    }
+
+    /** The name until 0.19.0; use {@link #colorTexture}. Goes with the family-wide spelling pass. */
+    @Deprecated
+    public static int colourTexture(long frame) {
+        return colorTexture(frame);
     }
 
     private static void refreshTextures() {

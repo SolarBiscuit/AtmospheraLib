@@ -13,14 +13,14 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 /**
  * 0.13.0: Distant Horizons as a source of the shared LOD terrain field ({@link LodTerrain}). DH has no per-section
  * reports like NeoVoxy's; instead a worker thread reads DH's terrain repository ({@code DhApi.Delayed.terrainRepo}),
- * one column per {@value LodTerrain#CELL}-block cell (its centre), nearest cells first, at most
+ * one column per {@value LodTerrain#CELL}-block cell (its center), nearest cells first, at most
  * {@value #COLUMNS_PER_SECOND} columns a second, and hands each cell's top and water top to
  * {@link LodTerrain#offerCell}. Cells DH has no data for yet are tried again on the next pass (every
  * {@value #PASS_PAUSE_MS} ms), so the field fills in as DH loads and generates its LODs. A full window is 65,536 columns
  * (about 11 s); moving on reads only the cells not read yet.
  * <p>
  * Runs only while the field is held ({@link LodTerrain#acquire}) and DH is rendering a level. Loaded only when DH is
- * installed (it uses DH API types). The worker owns the scan state; the render thread only posts the window centre.
+ * installed (it uses DH API types). The worker owns the scan state; the render thread only posts the window center.
  */
 public final class DhTerrainFeed {
     private static final int COLUMNS_PER_SECOND = 6000;
@@ -30,8 +30,8 @@ public final class DhTerrainFeed {
     private static final byte WATER = 12; // EDhApiBlockMaterial.WATER
     private static final short NONE = Short.MIN_VALUE;
 
-    private static volatile int centreX = Integer.MIN_VALUE;
-    private static volatile int centreZ;
+    private static volatile int centerX = Integer.MIN_VALUE;
+    private static volatile int centerZ;
     private static volatile long generation;
     /** The worker in charge; one that finds another here, or none, ends (0.18.0). */
     private static volatile Thread worker;
@@ -55,13 +55,13 @@ public final class DhTerrainFeed {
         generation++;
     }
 
-    /** Render thread, each frame the field runs: the window centre cell; starts the worker when needed. */
+    /** Render thread, each frame the field runs: the window center cell; starts the worker when needed. */
     public static synchronized void follow(int cellX, int cellZ) {
         if (cellX == Integer.MIN_VALUE || !available()) {
             return;
         }
-        centreX = cellX;
-        centreZ = cellZ;
+        centerX = cellX;
+        centerZ = cellZ;
         if (failed) {
             return; // 0.18.0 (COMPAT-022): until the level changes; it was started again, and failed again, every frame
         }
@@ -80,7 +80,7 @@ public final class DhTerrainFeed {
      * closed level on the title screen. {@link #follow} starts another in the next level.
      */
     public static synchronized void stop() {
-        centreX = Integer.MIN_VALUE;
+        centerX = Integer.MIN_VALUE;
         failed = false;
         problem = null;
         Thread current = worker;
@@ -115,8 +115,8 @@ public final class DhTerrainFeed {
         int lastZ = Integer.MIN_VALUE;
         try {
             while (mine()) {
-                int cx = centreX;
-                int cz = centreZ;
+                int cx = centerX;
+                int cz = centerZ;
                 Object levelObject = DhBridge.levelWrapper();
                 IDhApiTerrainDataRepo repo = DhBridge.terrainRepo();
                 if (cx == Integer.MIN_VALUE || !(levelObject instanceof IDhApiLevelWrapper level) || repo == null) {
@@ -158,7 +158,7 @@ public final class DhTerrainFeed {
     }
 
     /**
-     * One pass over the window, nearest rings first. False when the centre or generation changed on the way (the next
+     * One pass over the window, nearest rings first. False when the center or generation changed on the way (the next
      * pass starts again from the nearest cells; what was read stays read).
      */
     private static boolean pass(IDhApiTerrainDataRepo repo, IDhApiLevelWrapper level, IDhApiTerrainDataCache cache,
@@ -174,7 +174,7 @@ public final class DhTerrainFeed {
             int side = 2 * r;
             int count = r == 0 ? 1 : 4 * side;
             for (int k = 0; k < count; k++) {
-                if (!mine() || centreX != cx || centreZ != cz || generation != gen) {
+                if (!mine() || centerX != cx || centerZ != cz || generation != gen) {
                     return false;
                 }
                 int dx;
@@ -216,7 +216,7 @@ public final class DhTerrainFeed {
         return true;
     }
 
-    /** One cell from the column at its centre. True when DH had data there. */
+    /** One cell from the column at its center. True when DH had data there. */
     private static boolean read(IDhApiTerrainDataRepo repo, IDhApiLevelWrapper level, IDhApiTerrainDataCache cache,
                                 int cellX, int cellZ, int epoch) {
         int bx = cellX * LodTerrain.CELL + LodTerrain.CELL / 2;

@@ -143,7 +143,7 @@ public final class OptionsPage {
                 .setName(LiveText.of(() -> (config == null ? "Preset for all mods" : "Preset")
                         + (Profiles.locked() ? " (locked by this modpack)" : "")))
                 .setTooltip(Component.literal("Quality settings of " + what + " in one step. Only settings that trade looks for "
-                        + "speed change; styles, colours and strengths stay yours. Custom: your own mix (choosing it changes "
+                        + "speed change; styles, colors and strengths stay yours. Custom: your own mix (choosing it changes "
                         + "nothing)."))
                 .setControl(opt -> new CyclingControl<>(opt, Profiles.Preset.class, names))
                 .setImpact(OptionImpact.VARIES).setEnabledPredicate(OptionsPage::unlocked)

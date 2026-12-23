@@ -99,7 +99,7 @@ final class GroupHeaderControl implements Control<Boolean> {
                 int y = boxY();
                 int color = option.isAvailable() ? 0xFFFFFFFF : 0xFFAAAAAA;
                 if (Boolean.TRUE.equals(option.getValue())) {
-                    drawRect(graphics, x + 2, y + 2, x + 8, y + 8, -3179338); // the tick box's own fill colour
+                    drawRect(graphics, x + 2, y + 2, x + 8, y + 8, -3179338); // the tick box's own fill color
                 }
                 drawBorder(graphics, x, y, x + 10, y + 10, color);
             }

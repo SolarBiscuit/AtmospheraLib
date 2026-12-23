@@ -61,7 +61,7 @@ public final class Textures {
     }
 
     /**
-     * A framebuffer drawing into {@code texture} (colour attachment 0, level 0), or 0 when the driver reports it
+     * A framebuffer drawing into {@code texture} (color attachment 0, level 0), or 0 when the driver reports it
      * incomplete (logged with the owner; the framebuffer is deleted, the texture is left to the caller). The draw
      * framebuffer binding is put back.
      */

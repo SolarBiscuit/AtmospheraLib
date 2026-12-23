@@ -1,6 +1,6 @@
 package com.solarbiscuit.atmosphera.lib.util;
 
-/** Colour text and packed-colour helpers the Atmosphera mods share (0.11.0 "Shared"). Any thread. */
+/** Color text and packed-color helpers the Atmosphera mods share (0.11.0 "Shared"). Any thread. */
 public final class Colors {
     private Colors() {
     }

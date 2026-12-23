@@ -66,7 +66,7 @@ public final class ColumnFieldShader {
         ShaderSnippets.register(feature, ShaderHook.FRAG_DECL, ShaderSnippets.PASS_ALL, -100, GLSL);
     }
 
-    /** atmos_Column (lib frame slot): x window size, y min build height, zw window centre relative to the camera. */
+    /** atmos_Column (lib frame slot): x window size, y min build height, zw window center relative to the camera. */
     public static void writeSlot(float[] out) {
         if (!ColumnField.ready()) {
             return;
@@ -74,8 +74,8 @@ public final class ColumnFieldShader {
         var camera = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         out[0] = ColumnField.size();
         out[1] = ColumnField.minY();
-        out[2] = (float) (ColumnField.centreChunkX() * 16.0 - camera.x);
-        out[3] = (float) (ColumnField.centreChunkZ() * 16.0 - camera.z);
+        out[2] = (float) (ColumnField.centerChunkX() * 16.0 - camera.x);
+        out[3] = (float) (ColumnField.centerChunkZ() * 16.0 - camera.z);
     }
 
     /**

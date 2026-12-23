@@ -18,7 +18,7 @@ import java.util.function.IntSupplier;
 /**
  * The drawn sky as a map (0.8.0, for Atmosphera 0.4.0 "Mirror"): a latitude-longitude texture of the upper hemisphere,
  * without clouds since Atmosphera 0.18.0, in the game's display values like {@code atmos_SkyColor}. Water reflections (Torrente) read
- * it with {@code vec3 atmos_skyView(vec3 dir)}; without a sky mod the function falls back to the fog-to-sky-colour
+ * it with {@code vec3 atmos_skyView(vec3 dir)}; without a sky mod the function falls back to the fog-to-sky-color
  * blend water used before.
  * <p>
  * Layout: u = atan2(z, x) / 2pi + 0.5 (world azimuth), v = sqrt(elevation / (pi / 2)) from the horizon (v = 0) to the

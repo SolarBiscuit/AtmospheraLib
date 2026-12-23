@@ -24,7 +24,7 @@ public final class ShaderLibrary {
                 return vec2(uvec2(atmosN, atmosN * 0x2c1b3c6du) >> 8u) / 16777216.0;
             }
             // Rain rings: stateless, one ring per half-block cell in two offset layers. A hash picks each cell's
-            // centre, start and rate (2400-3599 rings per hour, whole cycles, so the hourly wrap never jumps); the
+            // center, start and rate (2400-3599 rings per hour, whole cycles, so the hourly wrap never jumps); the
             // radius grows and the ring fades. Returns the slope (d/dx, d/dz) at a world position.
             // 0.13.13: atmosKeep is the share of cells that ring (1 = all, as before); a hash of the cell decides, so
             // the rings that stay are the same ones every frame.

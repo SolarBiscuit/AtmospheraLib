@@ -81,7 +81,7 @@ public final class AtmosState {
 
     public String reason(AtmosFeature feature) {
         int i = feature.index();
-        return i < reasons.length ? reasons[i] : "not initialised yet";
+        return i < reasons.length ? reasons[i] : "not initialized yet";
     }
 
     public int activeCount() {

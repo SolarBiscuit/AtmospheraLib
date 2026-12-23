@@ -24,11 +24,11 @@ public enum Capability {
     ATMOSPHERIC_FOG,
     /** Screen-space or planar reflections. */
     REFLECTIONS,
-    /** Bloom, lens flares or colour grading of the whole picture (0.6.4: Lumis lens effects). */
+    /** Bloom, lens flares or color grading of the whole picture (0.6.4: Lumis lens effects). */
     POST_PROCESS,
     /** Rain, snow or sand in the air, drawn in place of vanilla's (0.17.10: Stratos). */
     PRECIPITATION,
-    /** The sky itself: dome colour, sun, moon and stars (shaderpack skies, Atmosphera 0.3) (0.7.0; reserved). */
+    /** The sky itself: dome color, sun, moon and stars (shaderpack skies, Atmosphera 0.3) (0.7.0; reserved). */
     SKY,
     /** Lib-provided world data for terrain shaders (the column field); never provided by anything else. */
     WORLD_DATA,

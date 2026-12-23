@@ -27,7 +27,7 @@ import java.util.Locale;
 /**
  * The library's own settings screen (0.10.0), for players without Xenon/Embeddium (whose Video Settings pages carry
  * the same settings) and for the Mods list's "Config" button. One tab per mod, the same dropdown groups as Video
- * Settings (closed by default, remembered with {@link GroupState}), switches, sliders and choices; colours and lists
+ * Settings (closed by default, remembered with {@link GroupState}), switches, sliders and choices; colors and lists
  * stay in the TOML files. Changes are made at once and written to the files on "Done".
  */
 public final class AtmosSettingsScreen extends Screen {

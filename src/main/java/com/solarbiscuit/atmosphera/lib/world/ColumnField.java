@@ -84,9 +84,9 @@ public final class ColumnField {
     private static int texture;
     private static ShortBuffer staging;
     private static ShortBuffer fullStaging;
-    private static int centreChunkX;
-    private static int centreChunkZ;
-    private static boolean centred;
+    private static int centerChunkX;
+    private static int centerChunkZ;
+    private static boolean centered;
     private static float maxTop = -1e9f;
     private static float minTop = 1e9f;
     private static long uploads;
@@ -193,7 +193,7 @@ public final class ColumnField {
     }
 
     public static boolean ready() {
-        return caster != null && centred;
+        return caster != null && centered;
     }
 
     /** Window size in blocks (0 while off). */
@@ -205,12 +205,24 @@ public final class ColumnField {
         return minY;
     }
 
-    public static int centreChunkX() {
-        return centreChunkX;
+    public static int centerChunkX() {
+        return centerChunkX;
     }
 
+    public static int centerChunkZ() {
+        return centerChunkZ;
+    }
+
+    /** The name until 0.19.0; use {@link #centerChunkX}. Goes with the family-wide spelling pass. */
+    @Deprecated
+    public static int centreChunkX() {
+        return centerChunkX();
+    }
+
+    /** The name until 0.19.0; use {@link #centerChunkZ}. Goes with the family-wide spelling pass. */
+    @Deprecated
     public static int centreChunkZ() {
-        return centreChunkZ;
+        return centerChunkZ();
     }
 
     /** The RGBA16 texture (0 while off): texel (x & (N-1), z & (N-1)) = (caster, water, rain, flags) / 65535. */
@@ -293,8 +305,8 @@ public final class ColumnField {
             return false;
         }
         int half = tiles / 2;
-        int rx = (x >> 4) - centreChunkX;
-        int rz = (z >> 4) - centreChunkZ;
+        int rx = (x >> 4) - centerChunkX;
+        int rz = (z >> 4) - centerChunkZ;
         return rx >= -half && rx < half && rz >= -half && rz < half;
     }
 
@@ -331,7 +343,7 @@ public final class ColumnField {
             Arrays.fill(slotDirty, false);
             DIRTY.clear();
             QUEUE.clear();
-            centred = false;
+            centered = false;
             maxTop = -1e9f;
             minTop = 1e9f;
             fullUpload = true;
@@ -359,15 +371,15 @@ public final class ColumnField {
         slotDirty = null;
         DIRTY.clear();
         QUEUE.clear();
-        centred = false;
+        centered = false;
         level = null;
         n = 0;
         generation++;
     }
 
     private static void update(int cameraChunkX, int cameraChunkZ) {
-        if (!centred || cameraChunkX != centreChunkX || cameraChunkZ != centreChunkZ) {
-            recentre(cameraChunkX, cameraChunkZ);
+        if (!centered || cameraChunkX != centerChunkX || cameraChunkZ != centerChunkZ) {
+            recenter(cameraChunkX, cameraChunkZ);
         }
         long start = System.nanoTime();
         while (!QUEUE.isEmpty() && System.nanoTime() - start < SCAN_BUDGET_NS) {
@@ -376,7 +388,7 @@ public final class ColumnField {
         upload();
     }
 
-    private static void recentre(int ccx, int ccz) {
+    private static void recenter(int ccx, int ccz) {
         int changed = 0;
         int baseX = ccx - tiles / 2;
         int baseZ = ccz - tiles / 2;
@@ -399,9 +411,9 @@ public final class ColumnField {
                 }
             }
         }
-        centreChunkX = ccx;
-        centreChunkZ = ccz;
-        centred = true;
+        centerChunkX = ccx;
+        centerChunkZ = ccz;
+        centered = true;
         if (changed > tiles * tiles / 4) {
             fullUpload = true;
         }

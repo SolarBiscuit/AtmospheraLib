@@ -9,7 +9,7 @@ import java.util.Objects;
  * One setting, declared once through {@link AtmosConfig}: it lives in the mod's TOML file and appears in the
  * Atmosphera pages of Video Settings. {@link #get()} is cheap (cached per frame and tick since 0.14.0) and thread-safe.
  *
- * @param <T> Boolean, Integer, Double (shown as a percentage slider), an enum, or a String colour ({@link #rgb()})
+ * @param <T> Boolean, Integer, Double (shown as a percentage slider), an enum, or a String color ({@link #rgb()})
  */
 public final class AtmosOption<T> {
     /** COLOR (0.6.5): a #RRGGBB string, set in the TOML only (Embeddium's pages have no text field). */

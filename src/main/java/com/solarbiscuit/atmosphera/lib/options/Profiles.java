@@ -38,7 +38,7 @@ import java.util.stream.Stream;
  *   <li><b>Presets</b> Low, Medium and High: each mod ships {@code assets/<modid>/profiles/{low,medium,high}.json}, flat
  *   {@code "section.key": value} entries. The keys found in any of a mod's three files are the ones its presets own:
  *   applying one sets them to the file's value, or to the default where that file leaves them out. Every other setting
- *   (styles, colours, strengths) is left alone. Settings that match no preset are "Custom".</li>
+ *   (styles, colors, strengths) is left alone. Settings that match no preset are "Custom".</li>
  *   <li><b>Custom profiles</b>: {@code config/Atmosphera/profiles/<name>.toml}, every setting of every mod, a table per
  *   mod. Files may be added or edited while the game runs; a value that is unknown or out of range is skipped.</li>
  *   <li><b>Lock</b> ({@code [profiles] locked, locked_profile}): for modpacks. The profile's values are put back on

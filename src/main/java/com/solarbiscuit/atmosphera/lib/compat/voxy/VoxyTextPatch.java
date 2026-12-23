@@ -25,7 +25,7 @@ public final class VoxyTextPatch {
 
     private static final String MAIN = "void main() {";
     private static final Pattern POSITION = Pattern.compile("\\bgl_Position\\s*=[^;]*;");
-    private static final Pattern OUT_COLOUR = Pattern.compile("\\boutColour\\s*=\\s*(?!vec4\\s*\\()([^;]+);");
+    private static final Pattern OUT_COLOR = Pattern.compile("\\boutColour\\s*=\\s*(?!vec4\\s*\\()([^;]+);");
 
     private VoxyTextPatch() {
     }
@@ -54,7 +54,7 @@ public final class VoxyTextPatch {
             if (!source.contains("QuadData quad;") || !source.contains("cornerId")) return "no QuadData quad / cornerId in main";
             if (!source.contains("quad.basePoint")) return "QuadData has no basePoint";
         } else {
-            if (lastOutColour(source) == null) return "no outColour write";
+            if (lastOutColor(source) == null) return "no outColour write";
             if (!source.contains("texPos")) return "no texPos in main";
         }
         return null;
@@ -152,8 +152,8 @@ public final class VoxyTextPatch {
     }
 
     /** The last non-debug outColour write in main, already matched (group 1 = value), or null. */
-    private static Matcher lastOutColour(String source) {
-        Matcher m = OUT_COLOUR.matcher(source);
+    private static Matcher lastOutColor(String source) {
+        Matcher m = OUT_COLOR.matcher(source);
         int start = -1;
         int from = Math.max(0, source.indexOf(MAIN));
         while (from < source.length() && m.find(from)) {
@@ -161,13 +161,13 @@ public final class VoxyTextPatch {
             from = m.end();
         }
         if (start < 0) return null;
-        Matcher last = OUT_COLOUR.matcher(source);
+        Matcher last = OUT_COLOR.matcher(source);
         return last.find(start) ? last : null;
     }
 
     private static String patchFragment(String source, Extension ext) {
         if (problem(FRAGMENT_ID, source) != null) return null;
-        Matcher write = lastOutColour(source);
+        Matcher write = lastOutColor(source);
         String value = write.group(1).trim();
         // 0.11.1: inside the shader-pack guard like the vertex hook; under PATCHED_SHADER the original write stays
         // (the hook's types and varyings are only declared outside it, so the fragment shader did not compile there).

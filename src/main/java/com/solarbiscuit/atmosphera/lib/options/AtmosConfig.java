@@ -49,7 +49,7 @@ public final class AtmosConfig {
         }
     }
 
-    /** A heading row inside a group (0.10.0), for example "Bloom" inside "Lens and colour". */
+    /** A heading row inside a group (0.10.0), for example "Bloom" inside "Lens and color". */
     public record Subheading(String key, String title) {
     }
 
@@ -320,7 +320,7 @@ public final class AtmosConfig {
     /**
      * Options declared while this is on are TOML only (0.8.3): they keep their file entry, reload and tier, but get no
      * control in the settings screens, and their file comment says so. Since 0.10.0 groups collapse, so the family's
-     * mods show nearly everything; colours and lists are always file-only. A new section does not reset it.
+     * mods show nearly everything; colors and lists are always file-only. A new section does not reset it.
      */
     public AtmosConfig fileOnly(boolean on) {
         fileOnlyScope = on;
@@ -352,11 +352,11 @@ public final class AtmosConfig {
     }
 
     /**
-     * A colour as a {@code #RRGGBB} string (0.6.5), read with {@link AtmosOption#rgb()}. TOML only: it is not shown in
+     * A color as a {@code #RRGGBB} string (0.6.5), read with {@link AtmosOption#rgb()}. TOML only: it is not shown in
      * the settings screens (they have no text field). An invalid value falls back to the default.
      */
     public AtmosOption<String> color(String key, String defaultValue, ChangeTier tier, String name, String tooltip) {
-        ForgeConfigSpec.ConfigValue<String> value = builder.comment(tooltip + " Hex colour, #RRGGBB (set in this file only).")
+        ForgeConfigSpec.ConfigValue<String> value = builder.comment(tooltip + " Hex color, #RRGGBB (set in this file only).")
                 .define(key, defaultValue, v -> v instanceof String s && AtmosOption.parseRgb(s) >= 0);
         return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.COLOR, 0, 0, 1, null, value));
     }

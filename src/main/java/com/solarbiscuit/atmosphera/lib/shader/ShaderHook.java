@@ -18,7 +18,7 @@ public enum ShaderHook {
      * May modify {@code position}. World position: {@code atmos_worldPos(position)} (wrapped every 4096 blocks).
      */
     VERT_POSITION(true),
-    /** Vertex stage, after {@code v_Color} (vertex colour times lightmap) is written. May modify {@code v_Color}. */
+    /** Vertex stage, after {@code v_Color} (vertex color times lightmap) is written. May modify {@code v_Color}. */
     VERT_POST_LIGHT(true),
     /** Fragment stage, global scope before {@code main}. */
     FRAG_DECL(false),
@@ -40,14 +40,14 @@ public enum ShaderHook {
      */
     LOD_VERTEX(true),
     /**
-     * Voxy LOD fragment stage, after Voxy's own colour. Reads and modifies {@code VoxyExtFragment f}
-     * ({@code f.colour}, or a premultiplied colour plus {@code f.keep} in the translucent pass); reads
+     * Voxy LOD fragment stage, after Voxy's own color. Reads and modifies {@code VoxyExtFragment f}
+     * ({@code f.colour}, or a premultiplied color plus {@code f.keep} in the translucent pass); reads
      * {@code atmos_MaterialBits}.
      */
     LOD_FRAGMENT(false),
     /**
      * 0.12.0: global scope of the LOD surface pass ({@code com.solarbiscuit.atmosphera.lib.compat.dh.DhSurfacePass}, a
-     * GLSL 3.30 fullscreen pass over Distant Horizons' LOD colour before DH composites it). Declare samplers without a
+     * GLSL 3.30 fullscreen pass over Distant Horizons' LOD color before DH composites it). Declare samplers without a
      * binding and register them with {@code DhSurfacePass.addSampler}. The AtmosFrame block and the post functions
      * ({@code GlslPrograms.header()}) are declared before it.
      */
@@ -55,7 +55,7 @@ public enum ShaderHook {
     /**
      * 0.12.0: statements of the LOD surface pass, per LOD pixel. Read and modify {@code AtmosLodSurface s}:
      * {@code s.position} (camera-relative, blocks), {@code s.normal} (from depth derivatives, facing the camera),
-     * {@code s.colour} (DH's lit LOD colour, display values), {@code s.depth} (window depth) and {@code s.flags}
+     * {@code s.colour} (DH's lit LOD color, display values), {@code s.depth} (window depth) and {@code s.flags}
      * ({@code ATMOS_LOD_SURFACE_NO_MATERIAL}: no material bits; {@code ATMOS_LOD_SURFACE_NO_LIGHT}: no light levels;
      * both always set on DH). Host-neutral: the same struct would serve another LOD host without a fragment hook.
      */

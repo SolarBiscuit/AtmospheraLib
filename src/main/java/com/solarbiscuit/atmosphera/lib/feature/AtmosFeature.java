@@ -26,7 +26,7 @@ public final class AtmosFeature {
         LIGHT_BITS,
         /** Needs the scene depth copy before translucent terrain. */
         SCENE_DEPTH,
-        /** Needs the scene colour copy before translucent terrain. */
+        /** Needs the scene color copy before translucent terrain. */
         SCENE_COLOR,
         /**
          * Reads {@code atmos_FaceNormal} in fragment snippets (the face normal from screen-space derivatives, facing

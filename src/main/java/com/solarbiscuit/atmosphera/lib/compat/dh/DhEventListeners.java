@@ -18,7 +18,7 @@ final class DhEventListeners {
     private DhEventListeners() {
     }
 
-    /** DH (re)created its colour and depth textures: re-read the ids. */
+    /** DH (re)created its color and depth textures: re-read the ids. */
     static Object textures() {
         return new DhApiColorDepthTextureCreatedEvent() {
             @Override
@@ -37,7 +37,7 @@ final class DhEventListeners {
         };
     }
 
-    /** DH's fog pass: cancelled while a LOD fog provider owns the LOD fog (Atmosphera's haze does it once, later). */
+    /** DH's fog pass: canceled while a LOD fog provider owns the LOD fog (Atmosphera's haze does it once, later). */
     static Object fog() {
         return new DhApiBeforeFogRenderEvent() {
             @Override
@@ -50,7 +50,7 @@ final class DhEventListeners {
         };
     }
 
-    /** Before DH composites its LODs: the LOD surface pass over DH's colour. */
+    /** Before DH composites its LODs: the LOD surface pass over DH's color. */
     static Object surface() {
         return new DhApiBeforeApplyShaderRenderEvent() {
             @Override

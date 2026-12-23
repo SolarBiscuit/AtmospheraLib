@@ -29,10 +29,10 @@ import java.util.function.IntSupplier;
  * 0.12.0: the LOD surface pass on Distant Horizons. DH 3.2.0 has no hook in its terrain shaders, so the features that
  * shade NeoVoxy's LODs in their fragment stage (Lumis's sun, Torrente's water) cannot reach DH's. This
  * pass runs once a frame on {@code DhApiBeforeApplyShaderRenderEvent}, after DH drew (and fogged) its LODs into its
- * colour texture and before it composites them, and rewrites that colour:
+ * color texture and before it composites them, and rewrites that color:
  * <ol>
- *   <li>DH's colour is copied (blit) to a texture of the same format.</li>
- *   <li>A GLSL 3.30 fullscreen pass draws into DH's colour. Per LOD pixel it rebuilds the camera-relative position from
+ *   <li>DH's color is copied (blit) to a texture of the same format.</li>
+ *   <li>A GLSL 3.30 fullscreen pass draws into DH's color. Per LOD pixel it rebuilds the camera-relative position from
  *       DH's depth (DH's near and far planes, {@code atmos_dhDistance}) and the frame's inverse view-projection, the
  *       normal from the position's screen derivatives, and runs the {@link ShaderHook#LOD_SURFACE} snippets on an
  *       {@code AtmosLodSurface}.</li>
@@ -41,9 +41,9 @@ import java.util.function.IntSupplier;
  * a shaderpack (the pack draws DH's terrain). GPU timer {@code dh_surface}. Render thread only.
  */
 public final class DhSurfacePass {
-    /** Units for the snippets' samplers ({@link #addSampler}); 12 and 13 are the pass's own colour copy and depth. */
+    /** Units for the snippets' samplers ({@link #addSampler}); 12 and 13 are the pass's own color copy and depth. */
     private static final int[] SAMPLER_UNITS = {14, 15, 8, 9, 10, 11};
-    private static final int COLOUR_UNIT = 12;
+    private static final int COLOR_UNIT = 12;
     private static final int DEPTH_UNIT = 13;
 
     private record Sampler(String name, IntSupplier texture) {
@@ -56,7 +56,7 @@ public final class DhSurfacePass {
     private static int program;
     private static boolean failed;
     private static long programSignature = Long.MIN_VALUE;
-    private static int uColour;
+    private static int uColor;
     private static int uDepth;
     private static int uInvViewProj;
     private static int[] uSamplers = new int[0];
@@ -125,9 +125,9 @@ public final class DhSurfacePass {
         if (matrixFrame != frame) {
             return;
         }
-        int colour = DhBridge.colourTexture(frame);
+        int color = DhBridge.colorTexture(frame);
         int depth = DhBridge.depthTexture(frame);
-        if (colour == 0 || depth == 0) {
+        if (color == 0 || depth == 0) {
             return;
         }
         long signature = signature();
@@ -141,15 +141,15 @@ public final class DhSurfacePass {
         GpuTimers.begin("dh_surface");
         save();
         try {
-            if (!prepareCopy(colour)) {
+            if (!prepareCopy(color)) {
                 return;
             }
-            // 1: DH's colour -> the copy
+            // 1: DH's color -> the copy
             GlCalls.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer);
             GlCalls.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, copyFramebuffer);
             GL30C.glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, 0, copyWidth, copyHeight,
                     GL11C.GL_COLOR_BUFFER_BIT, GL11C.GL_NEAREST);
-            // 2: the pass, from the copy into DH's colour
+            // 2: the pass, from the copy into DH's color
             GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, readFramebuffer);
             GL11C.glViewport(0, 0, copyWidth, copyHeight);
             GL11C.glDisable(GL11C.GL_BLEND);
@@ -161,9 +161,9 @@ public final class DhSurfacePass {
             GL11C.glColorMask(true, true, true, true);
             FrameUniforms.update(frame);
             GlCalls.useProgram(program);
-            bind(COLOUR_UNIT, copyTexture);
+            bind(COLOR_UNIT, copyTexture);
             bind(DEPTH_UNIT, depth);
-            GL20C.glUniform1i(uColour, COLOUR_UNIT);
+            GL20C.glUniform1i(uColor, COLOR_UNIT);
             GL20C.glUniform1i(uDepth, DEPTH_UNIT);
             for (int i = 0; i < uSamplers.length; i++) {
                 int texture;
@@ -190,10 +190,10 @@ public final class DhSurfacePass {
         GL33C.glBindSampler(unit, 0);
     }
 
-    /** The copy texture and the two framebuffers, matching DH's colour texture (size and format). */
-    private static boolean prepareCopy(int colour) {
-        GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + COLOUR_UNIT);
-        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, colour);
+    /** The copy texture and the two framebuffers, matching DH's color texture (size and format). */
+    private static boolean prepareCopy(int color) {
+        GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + COLOR_UNIT);
+        GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, color);
         int width = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_WIDTH);
         int height = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_HEIGHT);
         int format = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_TEXTURE_INTERNAL_FORMAT);
@@ -201,7 +201,7 @@ public final class DhSurfacePass {
             return false;
         }
         if (readFramebuffer == 0) {
-            readFramebuffer = GpuResources.framebuffer("DH surface (DH colour)");
+            readFramebuffer = GpuResources.framebuffer("DH surface (DH color)");
             copyFramebuffer = GpuResources.framebuffer("DH surface (copy)");
         }
         boolean resized = copyTexture == 0 || width != copyWidth || height != copyHeight || format != copyFormat;
@@ -209,7 +209,7 @@ public final class DhSurfacePass {
             if (copyTexture != 0) {
                 GpuResources.deleteTexture(copyTexture);
             }
-            copyTexture = GpuResources.texture("DH surface colour copy");
+            copyTexture = GpuResources.texture("DH surface color copy");
             GlCalls.bindTexture(GL11C.GL_TEXTURE_2D, copyTexture);
             GlCalls.texImage2D(GL11C.GL_TEXTURE_2D, 0, format, width, height, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE,
                     (java.nio.ByteBuffer) null);
@@ -228,14 +228,14 @@ public final class DhSurfacePass {
                 return false;
             }
         }
-        // 0.16.1: attached again every time: after a resize DH's new colour texture usually has the old one's id, and this
+        // 0.16.1: attached again every time: after a resize DH's new color texture usually has the old one's id, and this
         // framebuffer kept the deleted one (a copy of, and drawing into, a texture of another size).
         GlCalls.bindFramebuffer(GL30C.GL_FRAMEBUFFER, readFramebuffer);
-        GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, colour, 0);
-        if (colour != sourceColor || resized) {
-            sourceColor = colour;
+        GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, color, 0);
+        if (color != sourceColor || resized) {
+            sourceColor = color;
             if (GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
-                fail("DH's colour texture cannot be drawn into");
+                fail("DH's color texture cannot be drawn into");
                 return false;
             }
         }
@@ -288,7 +288,7 @@ public final class DhSurfacePass {
             fail("its program did not compile (see above)");
             return;
         }
-        uColour = GL20C.glGetUniformLocation(program, "u_Colour");
+        uColor = GL20C.glGetUniformLocation(program, "u_Color");
         uDepth = GL20C.glGetUniformLocation(program, "atmos_DhDepth");
         uInvViewProj = GL20C.glGetUniformLocation(program, "u_InvViewProj");
         uSamplers = new int[SAMPLERS.size()];
@@ -316,7 +316,7 @@ public final class DhSurfacePass {
                 COLOR_MASK[i] = mask.get(i) != 0;
             }
         }
-        SAVED_UNITS[0] = COLOUR_UNIT;
+        SAVED_UNITS[0] = COLOR_UNIT;
         SAVED_UNITS[1] = DEPTH_UNIT;
         System.arraycopy(SAMPLER_UNITS, 0, SAVED_UNITS, 2, SAMPLER_UNITS.length);
         int count = 2 + uSamplers.length;
@@ -416,7 +416,7 @@ public final class DhSurfacePass {
     private static final String HEAD = """
             in vec2 v_Uv;
             out vec4 fragColor;
-            uniform sampler2D u_Colour;
+            uniform sampler2D u_Color;
             uniform mat4 u_InvViewProj;
             #define ATMOS_LOD_SURFACE_NO_MATERIAL 1u
             #define ATMOS_LOD_SURFACE_NO_LIGHT 2u
@@ -424,7 +424,7 @@ public final class DhSurfacePass {
             struct AtmosLodSurface {
                 vec3 position; // camera-relative, blocks
                 vec3 normal;   // from the position's screen derivatives, facing the camera
-                vec3 colour;   // DH's lit LOD colour
+                vec3 colour;   // DH's lit LOD color
                 float depth;   // DH window depth
                 uint flags;
             };
@@ -432,7 +432,7 @@ public final class DhSurfacePass {
 
     private static final String MAIN_START = """
             void main() {
-                vec4 atmosSrc = texture(u_Colour, v_Uv);
+                vec4 atmosSrc = texture(u_Color, v_Uv);
                 float atmosDepth = texture(atmos_DhDepth, v_Uv).r;
                 float atmosAxis = atmos_dhDistance(v_Uv);
                 // 0.18.0 (COMPAT-010): the position and its derivatives first, for every pixel: after an early return in a

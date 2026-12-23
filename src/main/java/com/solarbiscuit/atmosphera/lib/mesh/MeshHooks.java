@@ -58,7 +58,7 @@ public final class MeshHooks {
      * the generic path otherwise. Allocation-free.
      * <p>
      * A slice holds the meshed section plus a 2-block margin: hooks may read at most 2 blocks outside the block's own
-     * section (in practice: the 6 direct neighbours, or a short column walk within the margin). Reads further out are
+     * section (in practice: the 6 direct neighbors, or a short column walk within the margin). Reads further out are
      * not guaranteed to see the world.
      */
     public static net.minecraft.world.level.block.state.BlockState blockAt(net.minecraft.world.level.BlockGetter level,

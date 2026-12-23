@@ -3,27 +3,27 @@ package com.solarbiscuit.atmosphera.lib.world;
 import com.solarbiscuit.atmosphera.lib.feature.AtmosFeature;
 
 /**
- * The drawn sky's colours (0.7.2). A sky mod (Atmosphera 0.3 "Firmament") registers a {@link Provider}; while its feature
- * is active, the frame block's {@code atmos_SkyColor} is the provider's sky colour above the camera instead of
+ * The drawn sky's colors (0.7.2). A sky mod (Atmosphera 0.3 "Firmament") registers a {@link Provider}; while its feature
+ * is active, the frame block's {@code atmos_SkyColor} is the provider's sky color above the camera instead of
  * vanilla's {@code ClientLevel.getSkyColor}, so water reflections (Torrente) and light (Lumis) follow the sky that is
- * actually on screen. The fog colour stays the game's (biome fog, Atmospherics).
+ * actually on screen. The fog color stays the game's (biome fog, Atmospherics).
  */
 public final class SkySource {
     /** What a sky mod reports, once per frame or more, on the render thread. Keep it cheap. */
     public interface Provider {
-        /** The sky's colour high above the camera, linear 0..1 like vanilla's sky colour; false when not drawn now. */
+        /** The sky's color high above the camera, linear 0..1 like vanilla's sky color; false when not drawn now. */
         boolean skyColor(float[] rgb);
 
         /**
-         * The moon's colour as a multiplier on its usual light (0.8.3), for events that change it: a lunar eclipse
-         * gives a dim copper red. Return false while the moon is its usual colour.
+         * The moon's color as a multiplier on its usual light (0.8.3), for events that change it: a lunar eclipse
+         * gives a dim copper red. Return false while the moon is its usual color.
          */
         default boolean moonTint(float[] rgb) {
             return false;
         }
 
         /**
-         * Light a sky event adds to the night (0.9.2), such as a bright nebula: rgb its colour (linear) times how
+         * Light a sky event adds to the night (0.9.2), such as a bright nebula: rgb its color (linear) times how
          * strongly it shows now, each about 0..1. Return false while there is none. The moon is not taken into account:
          * a light mod weighs it against the moonlight itself.
          */
@@ -32,7 +32,7 @@ public final class SkySource {
         }
 
         /**
-         * The colour of direct sunlight at a height (0.10.1): the sun's light after its path through the sky mod's
+         * The color of direct sunlight at a height (0.10.1): the sun's light after its path through the sky mod's
          * atmosphere to {@code altitude} (blocks, world y), linear, 1 = full noon sun. Reddens and dims towards sunset
          * and goes to 0 once the Earth's shadow covers that height. False when the sky mod does not model it.
          */
@@ -41,7 +41,7 @@ public final class SkySource {
         }
 
         /**
-         * Light a daytime sky event adds (0.10.2), such as a bright halo or sun dogs: rgb its colour (linear) times how
+         * Light a daytime sky event adds (0.10.2), such as a bright halo or sun dogs: rgb its color (linear) times how
          * strongly it shows now, each about 0..1. Return false while there is none. A light mod adds a small share of
          * it to the daylight.
          */
@@ -116,7 +116,7 @@ public final class SkySource {
         return provider != null && feature != null && feature.isActive();
     }
 
-    /** Fills out[0..2] with the drawn sky's colour and returns true, or returns false (use vanilla's). Render thread. */
+    /** Fills out[0..2] with the drawn sky's color and returns true, or returns false (use vanilla's). Render thread. */
     public static boolean skyColor(float[] out) {
         Provider p = active() ? provider : null;
         if (p == null || !p.skyColor(RGB) || !finite(RGB)) {
@@ -130,7 +130,7 @@ public final class SkySource {
 
     /**
      * Fills out[0..2] with the moon's tint (0.8.3) and returns true while a sky event changes it; otherwise leaves
-     * {@code out} alone and returns false (the moon is its usual colour). For night light (Lumis). Render thread.
+     * {@code out} alone and returns false (the moon is its usual color). For night light (Lumis). Render thread.
      */
     public static boolean moonTint(float[] out) {
         Provider p = active() ? provider : null;
@@ -159,9 +159,9 @@ public final class SkySource {
     }
 
     /**
-     * Fills out[0..2] with the colour of sunlight at {@code altitude} (0.10.1, see {@link Provider#sunColor}) and
+     * Fills out[0..2] with the color of sunlight at {@code altitude} (0.10.1, see {@link Provider#sunColor}) and
      * returns true; otherwise leaves {@code out} alone and returns false (no sky mod, or it does not model it). Shared
-     * by the sky and light (Lumis) so both have one sunset colour. Render thread.
+     * by the sky and light (Lumis) so both have one sunset color. Render thread.
      */
     public static boolean sunColor(float altitude, float[] out) {
         Provider p = active() ? provider : null;

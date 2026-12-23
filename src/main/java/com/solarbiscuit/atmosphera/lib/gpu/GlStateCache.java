@@ -12,7 +12,7 @@ import java.lang.reflect.Field;
 /**
  * Reads what vanilla's {@code GlStateManager} already caches, so {@link GlStateSnapshot} does not have to ask the
  * driver (0.3.23): the active texture unit, the viewport, blend enable and functions, depth test and mask, cull,
- * scissor enable and the colour mask.
+ * scissor enable and the color mask.
  * <p>
  * The cache is only as good as the code around it: a mod that changes GL state without {@code GlStateManager} leaves
  * it stale. So every value is checked against the driver first. The first {@link #CHECK} snapshots read both and
@@ -25,7 +25,7 @@ public final class GlStateCache {
     public static final int ACTIVE_TEXTURE = 0, VIEWPORT = 1, BLEND = 2, BLEND_RGB = 3, BLEND_ALPHA = 4, DEPTH_TEST = 5,
             DEPTH_MASK = 6, CULL = 7, SCISSOR = 8, COLOR_MASK = 9;
     private static final String[] NAMES = {"active texture", "viewport", "blend", "blend rgb", "blend alpha",
-            "depth test", "depth mask", "cull", "scissor", "colour mask"};
+            "depth test", "depth mask", "cull", "scissor", "color mask"};
     private static final int CHECK = 600;
     private static final int SPOT_EVERY = 256;
 

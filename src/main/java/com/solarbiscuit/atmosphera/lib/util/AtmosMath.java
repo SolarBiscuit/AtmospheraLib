@@ -1,7 +1,7 @@
 package com.solarbiscuit.atmosphera.lib.util;
 
 /**
- * Small maths the Atmosphera mods share (0.11.0 "Shared"; each mod had its own copies). Pure functions, any thread,
+ * Small math the Atmosphera mods share (0.11.0 "Shared"; each mod had its own copies). Pure functions, any thread,
  * no allocation. Import them statically: {@code import static com.solarbiscuit.atmosphera.lib.util.AtmosMath.lerp;}.
  */
 public final class AtmosMath {
@@ -42,7 +42,7 @@ public final class AtmosMath {
         return value + (target - value) * (1f - (float) Math.exp(-dt / tau));
     }
 
-    /** SplitMix64's finaliser: a well-mixed 64-bit hash of {@code z}. */
+    /** SplitMix64's finalizer: a well-mixed 64-bit hash of {@code z}. */
     public static long mix(long z) {
         z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
         z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
@@ -54,7 +54,7 @@ public final class AtmosMath {
         return (h >>> 40) / (float) (1L << 24);
     }
 
-    /** Rec. 709 luminance of a linear colour (the weights every Atmosphera mod and shader use). */
+    /** Rec. 709 luminance of a linear color (the weights every Atmosphera mod and shader use). */
     public static float luminance(float r, float g, float b) {
         return 0.2126f * r + 0.7152f * g + 0.0722f * b;
     }

@@ -75,15 +75,15 @@ public final class FrameUniforms {
         lib("atmos_CameraPos", "xyz: camera position wrapped at 4096, w: thunder", FrameUniforms::writeCamera);
         lib("atmos_Wind", "xy: direction, z: strength 0..1, w: gust 0..1", FrameUniforms::writeWind);
         lib("atmos_SunDir", "xyz: direction towards the sun (world), w: sky brightness 0..1", FrameUniforms::writeSun);
-        lib("atmos_FogColor", "rgba: current shader fog colour", out -> {
+        lib("atmos_FogColor", "rgba: current shader fog color", out -> {
             float[] fog = RenderSystem.getShaderFogColor();
             out[0] = fog[0];
             out[1] = fog[1];
             out[2] = fog[2];
             out[3] = fog[3];
         });
-        lib("atmos_SkyColor", "rgb: sky colour at the camera", FrameUniforms::writeSky);
-        lib("atmos_SunColor", "rgb: sunlight colour at the camera from the sky mod (1 = noon sun), w: 1 when modelled (0.10.1)",
+        lib("atmos_SkyColor", "rgb: sky color at the camera", FrameUniforms::writeSky);
+        lib("atmos_SunColor", "rgb: sunlight color at the camera from the sky mod (1 = noon sun), w: 1 when modeled (0.10.1)",
                 FrameUniforms::writeSunColor);
         lib("atmos_SunDisc", "x: the drawn sun's angular radius in radians (0.15.0, for atmos_sunMirror), y: 1 = golden sun (0.17.8)",
                 out -> {
@@ -103,10 +103,10 @@ public final class FrameUniforms {
             out[2] = 0f;
             out[3] = 0f;
         });
-        lib("atmos_Flags", "x: scene depth valid, y: scene colour valid, z: camera in water, w: camera in lava", FrameUniforms::writeFlags);
+        lib("atmos_Flags", "x: scene depth valid, y: scene color valid, z: camera in water, w: camera in lava", FrameUniforms::writeFlags);
         lib("atmos_WindAxes", "travel weights of the wind along +x, -x, +z, -z (max(+-dir, 0)^2, sum 1); per frame, not per position (0.4.0)",
                 FrameUniforms::writeWindAxes);
-        lib("atmos_Column", "column field: x window size (0 = off), y min build height, zw window centre minus camera (0.5.0)",
+        lib("atmos_Column", "column field: x window size (0 = off), y min build height, zw window center minus camera (0.5.0)",
                 com.solarbiscuit.atmosphera.lib.world.ColumnFieldShader::writeSlot);
         lib("atmos_SkyView", "sky view map (0.8.0): x 1 while the sky mod publishes its map (world.SkyView)",
                 com.solarbiscuit.atmosphera.lib.world.SkyView::writeSlot);
@@ -118,7 +118,7 @@ public final class FrameUniforms {
                 source.write(out);
             }
         });
-        lib("atmos_LodTerrain", "LOD terrain field (0.12.1): xy uploaded window centre corner minus camera (blocks), z centre texel (x & 255) + 256 * (z & 255), w 1 while live (world.LodTerrain)",
+        lib("atmos_LodTerrain", "LOD terrain field (0.12.1): xy uploaded window center corner minus camera (blocks), z center texel (x & 255) + 256 * (z & 255), w 1 while live (world.LodTerrain)",
                 com.solarbiscuit.atmosphera.lib.world.LodTerrain::writeSlot);
         WITHIN_FRAME = new int[] {slot("atmos_FogColor"), slot("atmos_Proj"), slot("atmos_Flags")};
     }
@@ -468,7 +468,7 @@ public final class FrameUniforms {
         axisWeights(WIND.dirX, WIND.dirZ, out);
     }
 
-    /** The four travel weights of a wind direction: max(+-x, 0)^2, max(+-z, 0)^2, normalised to sum 1. */
+    /** The four travel weights of a wind direction: max(+-x, 0)^2, max(+-z, 0)^2, normalized to sum 1. */
     public static void axisWeights(float dirX, float dirZ, float[] out) {
         float px = Math.max(dirX, 0f), nx = Math.max(-dirX, 0f), pz = Math.max(dirZ, 0f), nz = Math.max(-dirZ, 0f);
         px *= px;
@@ -508,7 +508,7 @@ public final class FrameUniforms {
         return Math.max(0f, Math.min(1f, skyBrightness));
     }
 
-    /** 0.10.1: the sky mod's sunlight colour at the camera (white with w = 0 when no sky mod models it). */
+    /** 0.10.1: the sky mod's sunlight color at the camera (white with w = 0 when no sky mod models it). */
     private static void writeSunColor(float[] out) {
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
         if (com.solarbiscuit.atmosphera.lib.world.SkySource.sunColor((float) camera.getPosition().y, out)) {
@@ -526,7 +526,7 @@ public final class FrameUniforms {
         if (level == null) {
             return;
         }
-        // 0.7.2: the drawn sky's colour when a sky mod draws it (world.SkySource).
+        // 0.7.2: the drawn sky's color when a sky mod draws it (world.SkySource).
         if (com.solarbiscuit.atmosphera.lib.world.SkySource.skyColor(out)) {
             out[3] = 1f;
             return;

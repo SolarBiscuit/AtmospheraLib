@@ -71,7 +71,7 @@ final class RowControl implements Control<Boolean> {
                 int x = dim.getLimitX() - 16;
                 int y = dim.getCenterY() - 5;
                 if (Boolean.TRUE.equals(option.getValue())) {
-                    drawRect(graphics, x + 2, y + 2, x + 8, y + 8, -3179338); // the tick box's own fill colour
+                    drawRect(graphics, x + 2, y + 2, x + 8, y + 8, -3179338); // the tick box's own fill color
                 }
                 drawBorder(graphics, x, y, x + 10, y + 10, option.isAvailable() ? 0xFFFFFFFF : 0xFFAAAAAA);
             }
