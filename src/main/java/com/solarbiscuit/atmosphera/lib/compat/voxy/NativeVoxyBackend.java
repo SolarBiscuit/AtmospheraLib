@@ -1,32 +1,25 @@
 package com.solarbiscuit.atmosphera.lib.compat.voxy;
 
 import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
-import com.solarbiscuit.atmosphera.lib.state.AtmosState;
-import net.minecraft.world.level.block.state.BlockState;
 
-import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 
 /**
- * NeoVoxy backend: registers one {@code me.cortex.voxy.client.api.ext.LodShaderExtension} built as a reflection proxy,
- * so AtmospheraLib has no compile-time dependency on NeoVoxy and loads fine without it. Methods a newer API adds keep
- * their default implementation ({@link InvocationHandler#invokeDefault}).
+ * NeoVoxy backend: registers one {@code me.cortex.voxy.client.api.ext.LodShaderExtension} ({@link NeoVoxyExtensions}) and
+ * calls NeoVoxy's API class by reflection, so AtmospheraLib loads fine without NeoVoxy and works with every version of
+ * its API.
  */
 final class NativeVoxyBackend implements VoxyBridge.Backend {
     private static final String API = "me.cortex.voxy.client.api.ext.LodShaderExtensions";
     private static final String EXTENSION = "me.cortex.voxy.client.api.ext.LodShaderExtension";
-    private static final int REQUIRE_OPAQUE_DEPTH = 1;
-    private static final int REQUIRE_UNMERGED_FOLIAGE = 2;
-    private static final int REQUIRE_SECTION_EMITTERS = 4;
-    /** API 4: column tops per built LOD section. */
-    private static final int REQUIRE_SECTION_COLUMNS = 16;
-    /** API 5: this extension shades LOD water (NeoVoxy keeps vanilla water in the hand-over band only then). */
-    private static final int REQUIRE_SHADES_WATER = 32;
+    /** NeoVoxy's calls that make every loaded section report again, the cheapest first (see {@link #askSections}). */
+    private static final String[] SECTION_REQUESTS = {
+            "requestSectionReport",   // API 7 (NeoVoxy 1.49.0): reports only
+            "requestSectionRemesh",   // API 6 (1.47.2): meshes every section too, the renderer stays
+            "requestRendererRebuild"  // before: a new renderer
+    };
 
-    private final Class<?> api;
-    //Material-only mode (text-patch backend on a NeoVoxy build): fills BlockModel._pad[0], adds no GLSL
-    private boolean materialOnly;
     // Per-frame reads go through MethodHandles typed to ()float (0.3.22): no Method.invoke, no boxing.
     private final java.lang.invoke.MethodHandle fadeStart;
     private final java.lang.invoke.MethodHandle fadeEnd;
@@ -36,7 +29,6 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
     private final Method shaderRebuild;
 
     private NativeVoxyBackend(Class<?> api) throws ReflectiveOperationException {
-        this.api = api;
         this.fadeStart = floatGetter(api.getMethod("boundaryFadeStart"));
         this.fadeEnd = floatGetter(api.getMethod("boundaryFadeEnd"));
         this.vanillaDistance = floatGetter(api.getMethod("vanillaRenderDistanceBlocks"));
@@ -65,7 +57,6 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
             return null;
         }
         NativeVoxyBackend backend = new NativeVoxyBackend(api);
-        Object proxy = Proxy.newProxyInstance(extension.getClassLoader(), new Class<?>[]{extension}, backend::invoke);
         // 0.13.10: read the AtmosFrame binding now, on the render thread, so glslCommon never needs GL later
         if (com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread()) {
             com.solarbiscuit.atmosphera.lib.gpu.FrameUniforms.binding();
@@ -73,7 +64,7 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
         // Known before NeoVoxy asks the extension anything; 0.18.0 (COMPAT-014): forgotten again if it does not take it
         VoxyBridge.apiVersion = version;
         try {
-            api.getMethod("register", extension).invoke(null, proxy);
+            api.getMethod("register", extension).invoke(null, NeoVoxyExtensions.full());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             VoxyBridge.apiVersion = 0;
             throw e;
@@ -94,10 +85,7 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
         } catch (ClassNotFoundException e) {
             return false;
         }
-        NativeVoxyBackend backend = new NativeVoxyBackend(api);
-        backend.materialOnly = true;
-        Object proxy = Proxy.newProxyInstance(extension.getClassLoader(), new Class<?>[]{extension}, backend::invoke);
-        api.getMethod("register", extension).invoke(null, proxy);
+        api.getMethod("register", extension).invoke(null, NeoVoxyExtensions.materials());
         return true;
     }
 
@@ -110,20 +98,33 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
         }
     }
 
-    /**
-     * 0.17.4: NeoVoxy's in-place remesh (API 6, NeoVoxy 1.47.2): every loaded LOD section meshes and reports again,
-     * the renderer stays. False when this NeoVoxy has no such call (the caller then asks for the full rebuild).
-     */
-    boolean requestSectionRemesh(String reason) {
+    /** 0.20.0: every loaded LOD section reports its columns and emitters again, the cheapest way this NeoVoxy has. */
+    void requestSectionReports(String reason) {
         try {
-            Class.forName(API).getMethod("requestSectionRemesh", String.class).invoke(null, reason);
-            return true;
-        } catch (NoSuchMethodException e) {
-            return false;
+            askSections(Class.forName(API), reason);
         } catch (ReflectiveOperationException | LinkageError e) {
-            AtmospheraLib.LOGGER.info("Could not ask NeoVoxy to remesh its LOD sections ({}): {}", reason, e.toString());
-            return false;
+            AtmospheraLib.LOGGER.info("Could not ask NeoVoxy for its LOD sections ({}): {}", reason, e.toString());
         }
+    }
+
+    /**
+     * Calls the first of {@link #SECTION_REQUESTS} that {@code api} has and that does not fail, and returns its name;
+     * null when none worked.
+     */
+    static String askSections(Class<?> api, String reason) {
+        for (String name : SECTION_REQUESTS) {
+            try {
+                api.getMethod(name, String.class).invoke(null, reason);
+                return name;
+            } catch (NoSuchMethodException e) {
+                // an older NeoVoxy: the next one
+            } catch (InvocationTargetException e) {
+                AtmospheraLib.LOGGER.info("NeoVoxy's {} failed ({}): {}", name, reason, String.valueOf(e.getCause()));
+            } catch (ReflectiveOperationException | LinkageError e) {
+                AtmospheraLib.LOGGER.info("Could not call NeoVoxy's {} ({}): {}", name, reason, e.toString());
+            }
+        }
+        return null;
     }
 
     /** NeoVoxy's shader-only rebuild when its API exists; otherwise changes apply with the next renderer reload. */
@@ -132,87 +133,6 @@ final class NativeVoxyBackend implements VoxyBridge.Backend {
             Class.forName(API).getMethod("requestShaderRebuild", String.class).invoke(null, reason);
         } catch (ReflectiveOperationException | LinkageError e) {
             AtmospheraLib.LOGGER.info("Atmosphera LOD features changed; reload Voxy's renderer to apply ({})", reason);
-        }
-    }
-
-    private Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-        switch (method.getName()) {
-            case "id":
-                return this.materialOnly ? "atmosphera-materials" : "atmosphera";
-            case "materialBitsFor":
-                return VoxyBridge.materialBitsFor((BlockState) args[0]);
-            case "glslCommon":
-                return this.materialOnly ? "" : VoxyHostGlsl.common(AtmosState.current());
-            case "glslVertex":
-                return this.materialOnly ? "" : VoxyHostGlsl.vertex();
-            case "glslFragment":
-                return this.materialOnly ? "" : VoxyHostGlsl.fragment();
-            case "requires":
-                if (this.materialOnly) return 0;
-                return (VoxyBridge.needsOpaqueDepth() ? REQUIRE_OPAQUE_DEPTH : 0)
-                        | (VoxyBridge.needsUnmergedFoliage() ? REQUIRE_UNMERGED_FOLIAGE : 0)
-                        | (VoxyBridge.needsSectionEmitters() ? REQUIRE_SECTION_EMITTERS : 0)
-                        | (VoxyBridge.needsSectionColumns() ? REQUIRE_SECTION_COLUMNS : 0)
-                        | (VoxyBridge.shadesWater() ? REQUIRE_SHADES_WATER : 0);
-            case "emitterWordFor":
-                return this.materialOnly ? 0 : VoxyBridge.emitterWordFor((BlockState) args[0]);
-            case "sectionEmitters":
-                if (!this.materialOnly) {
-                    VoxyBridge.sectionEmitters((int) args[0], (int) args[1], (int) args[2], (int) args[3],
-                            (long[]) args[4], (int) args[5]);
-                }
-                return null;
-            case "sectionColumns":
-                if (!this.materialOnly) {
-                    VoxyBridge.sectionColumns((int) args[0], (int) args[1], (int) args[2], (int) args[3],
-                            (short[]) args[4], (short[]) args[5]);
-                }
-                return null;
-            case "glslFog":
-                return this.materialOnly ? "" : VoxyBridge.fogGlsl();
-            case "fogData":
-                if (!this.materialOnly) {
-                    VoxyBridge.fogData((float[]) args[0]);
-                }
-                return null;
-            case "beforeLodDraw":
-                VoxyBridge.beforeLodDraw(args != null && args.length > 0 && Boolean.TRUE.equals(args[0]));
-                return null;
-            // API 5 (NeoVoxy 1.45.0); an API 4 NeoVoxy never calls these
-            case "targetApi":
-                return 5;
-            case "animationRefreshHz":
-                // 0.13.7: the text-patch proxy too. animating() is the lib's on both paths, and 0 means "every frame"
-                // to NeoVoxy, so material-only used to turn the still-camera LOD image reuse off while anything animated
-                return VoxyBridge.animationRefreshHz();
-            case "afterLodDraw":
-                if (!this.materialOnly) {
-                    VoxyBridge.afterLodDraw(args != null && args.length > 0 && Boolean.TRUE.equals(args[0]));
-                }
-                return null;
-            case "beforeComposite":
-                if (!this.materialOnly) {
-                    VoxyBridge.beforeComposite();
-                }
-                return null;
-            case "afterComposite":
-                if (!this.materialOnly) {
-                    VoxyBridge.afterComposite();
-                }
-                return null;
-            case "animating":
-                return VoxyBridge.animating();
-            case "hashCode":
-                return System.identityHashCode(proxy);
-            case "equals":
-                return proxy == args[0];
-            case "toString":
-                return "AtmospheraLib LOD shader extension";
-            default:
-                if (method.isDefault()) {
-                    return InvocationHandler.invokeDefault(proxy, method, args);
-                }
-                throw new UnsupportedOperationException(method.toString());
         }
     }
 

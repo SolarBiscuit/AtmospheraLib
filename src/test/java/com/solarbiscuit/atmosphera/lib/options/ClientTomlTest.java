@@ -107,6 +107,15 @@ class ClientTomlTest {
         for (AtmosConfig config : AtmosConfig.all()) {
             keysByMod.put(config.modId(), config.options().stream().map(AtmosOption::path).collect(Collectors.toSet()));
         }
+        // 2026-12-24: a test TOML can also be a mod's common or server config (stratos_blizzard_on.toml)
+        for (ModConfig.Type type : List.of(ModConfig.Type.COMMON, ModConfig.Type.SERVER)) {
+            for (ModConfig config : ConfigTracker.INSTANCE.configSets().getOrDefault(type, Set.of())) {
+                if (FamilyBoot.MOD_IDS.contains(config.getModId())) {
+                    keysByMod.put(config.getModId() + " (" + config.getFileName() + ")",
+                            leaves(FamilyBoot.defaults((ForgeConfigSpec) config.getSpec())));
+                }
+            }
+        }
         List<String> problems = new ArrayList<>();
         int files = 0;
         try (Stream<Path> s = Files.list(tools)) {
@@ -173,7 +182,7 @@ class ClientTomlTest {
         List<String> fresh = unknown.stream().filter(k -> !known.contains(k)).toList();
         List<String> fixed = known.stream().filter(k -> !unknown.contains(k)).sorted().toList();
         if (!fresh.isEmpty()) {
-            return bestHits == 0 ? "no registered client config has any of its keys (is its mod's config missing?): " + fresh
+            return bestHits == 0 ? "no registered config has any of its keys (is its mod's config missing?): " + fresh
                     : "keys " + best + " does not have: " + fresh;
         }
         return fixed.isEmpty() ? null : "known stale keys no longer stale, delete them from KNOWN_STALE: " + fixed;

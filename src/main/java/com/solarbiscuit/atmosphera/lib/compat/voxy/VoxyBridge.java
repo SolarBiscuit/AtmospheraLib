@@ -138,9 +138,18 @@ public final class VoxyBridge {
     static void sectionColumns(int lodLevel, int x, int y, int z, short[] top, short[] water) {
         com.solarbiscuit.atmosphera.lib.world.LodTerrain.offer(lodLevel, x, y, z, top, water);
         LodColumns handler = lodColumns;
-        if (handler != null) {
+        if (handler != null && handler.wanted()) { // 0.20.0: the reports may be there for the terrain field alone
             handler.sectionColumns(lodLevel, x, y, z, top, water);
         }
+    }
+
+    /**
+     * 0.20.0: NeoVoxy stopped its renderer after the client left the world (API 7), so no section of it is reported any
+     * more. {@code AtmosClient} clears the terrain field when the level is left, while mesh threads may still be
+     * reporting; what came in between goes here. Render thread.
+     */
+    static void worldClosed() {
+        com.solarbiscuit.atmosphera.lib.world.LodTerrain.clear();
     }
 
     /**
@@ -221,13 +230,13 @@ public final class VoxyBridge {
         }
     }
 
-    /** 0.17.4: in-place remesh reasons since the last flush (a full rebuild in the same flush covers them). */
+    /** 0.17.4: section report reasons since the last flush (a full rebuild in the same flush covers them). */
     private static final java.util.Set<String> PENDING_REMESH = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
-     * 0.17.4: asks NeoVoxy to mesh every loaded LOD section again without tearing its renderer down (NeoVoxy 1.47.2,
-     * API 6), for a feature that only needs the sections to report again (columns, emitters) because it started after
-     * they were built. Older NeoVoxy gets the full rebuild instead. Held until the next frame like
+     * 0.17.4: asks NeoVoxy to let every loaded LOD section report again (columns, emitters), for a feature that started
+     * after they were built. 0.20.0: NeoVoxy 1.49.0 (API 7) only reports them; 1.47.2 (API 6) meshes them again in
+     * place, which gave this its name; older NeoVoxy gets the full rebuild. Not for a change in the meshes. Held until the next frame like
      * {@link #requestRendererRebuild}, and counted as a rebuild request by {@link #nanosSinceRebuildRequest}.
      * Render thread.
      */
@@ -258,10 +267,10 @@ public final class VoxyBridge {
             return;
         }
         if (reason != null) {
-            // 0.17.4: a full rebuild meshes every section too, so it answers the remesh requests of the same frame
+            // 0.17.4: a full rebuild meshes every section too, so it answers the report requests of the same frame
             nativeBackend.requestRendererRebuild(remeshReason == null ? reason : reason + "; " + remeshReason);
-        } else if (remeshReason != null && !nativeBackend.requestSectionRemesh(remeshReason)) {
-            nativeBackend.requestRendererRebuild(remeshReason);
+        } else if (remeshReason != null) {
+            nativeBackend.requestSectionReports(remeshReason);
         }
     }
 
