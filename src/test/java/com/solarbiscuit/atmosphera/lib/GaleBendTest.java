@@ -74,6 +74,30 @@ class GaleBendTest {
         assertEquals(1f, (float) weight.invoke(null, blockCode.invoke(null, 0, 0, 5, false), 1f), 1e-6f);
     }
 
+    /** 0.13.1: sugar cane leans as a straight rod, far less than a crop, and its joints stay closed at any height. */
+    @Test
+    void stiffStalksLeanStraightAndLittle() throws Exception {
+        Method stiff = Class.forName("com.solarbiscuit.atmosphera.gale.waving.BendProfile")
+                .getMethod("stiffWeight", int.class, float.class);
+        for (int height = 1; height <= 8; height++) {
+            for (int rootY = 0; rootY < 16; rootY++) {
+                int joint = 1; // the code of the edge below: the root stays
+                for (int i = 0; i < height; i++) {
+                    int localY = rootY + i & 15;
+                    int block = (int) blockCode.invoke(null, Math.min(i, (int) reachDown.invoke(null, localY)),
+                            Math.min(height - 1 - i, 2), localY, false);
+                    String at = "block " + i + " of " + height + " at " + rootY;
+                    assertEquals(joint, (int) store.invoke(null, (float) stiff.invoke(null, block, 0f)), at);
+                    joint = (int) store.invoke(null, (float) stiff.invoke(null, block, 1f));
+                    if (height <= 3) {
+                        assertEquals(i + 2, joint, at + " is on the line");
+                    }
+                    assertTrue((float) stiff.invoke(null, block, 1f) < 0.33f, at + " moves little");
+                }
+            }
+        }
+    }
+
     @Test
     void petalsOfOneFlowerAgreeOnTheirEdges() throws Exception {
         // northwest quarter (center corner 1, 1), northeast (0, 1), southwest (1, 0), southeast (0, 0)
