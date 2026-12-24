@@ -85,11 +85,19 @@ public final class FrameUniforms {
         lib("atmos_SkyColor", "rgb: sky color at the camera", FrameUniforms::writeSky);
         lib("atmos_SunColor", "rgb: sunlight color at the camera from the sky mod (1 = noon sun), w: 1 when modeled (0.10.1)",
                 FrameUniforms::writeSunColor);
-        lib("atmos_SunDisc", "x: the drawn sun's angular radius in radians (0.15.0, for atmos_sunMirror), y: 1 = golden sun (0.17.8)",
+        lib("atmos_SunDisc", "x: the drawn sun's angular radius in radians (0.15.0, for atmos_sunMirror), y: 1 = golden sun (0.17.8), z: 1 = the light of SunLook, not the classic disc (0.22.0)",
                 out -> {
                     out[0] = com.solarbiscuit.atmosphera.lib.world.SkySource.sunRadius();
                     out[1] = com.solarbiscuit.atmosphera.lib.world.SkySource.goldenSun() ? 1f : 0f;
+                    out[2] = com.solarbiscuit.atmosphera.lib.world.SunLook.style()
+                            == com.solarbiscuit.atmosphera.lib.world.SunLook.Style.CLASSIC ? 0f : 1f;
                 });
+        lib("atmos_SunTint", "rgb: the drawn sun's color, largest channel 1, w: its disc's light, 1 = white (0.22.0, SunLook)", out -> {
+            for (int i = 0; i < 3; i++) {
+                out[i] = com.solarbiscuit.atmosphera.lib.world.SunLook.tint(i);
+            }
+            out[3] = com.solarbiscuit.atmosphera.lib.world.SunLook.core();
+        });
         lib("atmos_Screen", "x: 1/width, y: 1/height, z: width, w: height", out -> {
             var target = Minecraft.getInstance().getMainRenderTarget();
             out[0] = 1f / Math.max(1, target.width);
@@ -495,6 +503,7 @@ public final class FrameUniforms {
         float partial = partialTick();
         // 0.5.0: the drawn sun (Nuit API v3) when a skybox moves it, else vanilla's path (same values as before).
         com.solarbiscuit.atmosphera.lib.world.SunSource.update(level, partial);
+        com.solarbiscuit.atmosphera.lib.world.SunLook.update((float) Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().y);
         out[0] = com.solarbiscuit.atmosphera.lib.world.SunSource.dirX();
         out[1] = com.solarbiscuit.atmosphera.lib.world.SunSource.dirY();
         out[2] = com.solarbiscuit.atmosphera.lib.world.SunSource.dirZ();

@@ -69,8 +69,48 @@ public final class ShaderLibrary {
                 float atmosMu = sqrt(max(1.0 - atmosX * atmosX, 0.0));
                 float atmosEdge = 1.0 - smoothstep(0.85, 1.1, atmosX);
                 float atmosLimb = (1.0 - 0.45 * (1.0 - atmosMu)) * atmosEdge;
-                float atmosCorona = exp(-max(atmosX - 1.0, 0.0) * 1.43) * 0.35 * (1.0 - smoothstep(4.5, 6.0, atmosX));
-                return max(atmosLimb, atmosCorona) * (atmosR2 / atmosW2);
+                float atmosCorona = exp(-max(atmosX - 1.0, 0.0) * 1.43) * mix(0.35, 0.10, atmos_SunDisc.z) * (1.0 - smoothstep(4.5, 6.0, atmosX));
+                float atmosImage = max(atmosLimb, atmosCorona) * (atmosR2 / atmosW2);
+                // 0.22.0: the sun of SunLook is far brighter than white, so its image stays white until the waves spread it over
+                // many times its size. The light counts, not the size of the disc: about as much as that of a sun of the usual size.
+                float atmosLight = atmos_SunTint.w * clamp(1.713e-4 / max(atmosR2, 1e-8), 0.1, 16.0);
+                return mix(atmosImage, 1.0 - exp(-atmosLight * atmosImage), atmos_SunDisc.z);
+            }
+            // 0.22.0: the color of that image, from what atmos_sunMirror returned: white where the light is far above white, the
+            // sun's color (world.SunLook) where it is weaker.
+            vec3 atmos_sunMirrorColor(float atmosImage) {
+                vec3 atmosC = 1.0 - exp(-atmos_SunTint.rgb * max(-log(max(1.0 - atmosImage, 1e-4)), 0.02));
+                return atmosC / max(max(atmosC.r, max(atmosC.g, atmosC.b)), 1e-4);
+            }
+            """;
+
+    /** 0.22.0: the sun's light, for the post passes that draw it (see {@code world.SunLook}, which fills the uniforms). */
+    public static final String SUN = """
+            // atmosAng: the angle from the sun's center (radians), atmosPix: a pixel's angle.
+            // atmosShape: x the disc's radius, y its light (1 = white), z the light round it, w its reach (1 = as designed).
+            // atmosTint: rgb the light's color, w 1 = on the horizon, 0 = high.
+            // Returns rgb the light, 0..1, and a how much of the picture it takes the place of: picture * (1 - a) + light. The
+            // curve 1 - exp(-light) works per channel, so light far above white is white and fades to its color where it gets
+            // weaker. a lies between the light's mean and its largest channel: added only (a screen blend), a low sun's gold on a
+            // blue-gray sky came out white.
+            vec4 atmos_sunLight(float atmosAng, float atmosPix, vec4 atmosShape, vec4 atmosTint) {
+                float atmosOut = max(atmosAng - atmosShape.x, 0.0) / atmosShape.w;
+                float atmosWindow = clamp(1.0 - atmosOut / 0.24, 0.0, 1.0);
+                if (atmosWindow <= 0.0) {
+                    return vec4(0.0);
+                }
+                // Innermost: white-hot for half a degree. Inner light: gone after five. Outer: about ten, brought to 0 at fourteen, so it leaves no
+                // halo; stronger round a sun on the horizon, whose light is spread by more air.
+                float atmosGlare = atmosShape.z * (14.0 * exp(-atmosOut * 190.0) + 3.0 * exp(-atmosOut * 40.0) + (0.8 + 0.45 * atmosTint.w) * exp(-atmosOut * 13.0)
+                        * atmosWindow * atmosWindow * (3.0 - 2.0 * atmosWindow));
+                // The disc: even light when high; a low sun is darker and redder towards its edge, as through thick air.
+                float atmosX = min(atmosAng / atmosShape.x, 1.0);
+                float atmosMu = sqrt(1.0 - atmosX * atmosX);
+                float atmosDisc = atmosShape.y * mix(1.0, 0.30 + 0.70 * atmosMu, atmosTint.w)
+                        * (1.0 - smoothstep(atmosShape.x - atmosPix, atmosShape.x + atmosPix, atmosAng));
+                vec3 atmosLight = 1.0 - exp(-atmosTint.rgb * (atmosDisc + atmosGlare));
+                float atmosMax = max(atmosLight.r, max(atmosLight.g, atmosLight.b));
+                return vec4(atmosLight, 0.5 * atmosMax + dot(atmosLight, vec3(1.0 / 6.0)));
             }
             """;
 

@@ -7,12 +7,16 @@ import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
 import com.solarbiscuit.atmosphera.lib.compat.OverlapGuard;
 import com.solarbiscuit.atmosphera.lib.feature.AtmosFeature;
 import com.solarbiscuit.atmosphera.lib.feature.FeatureRegistry;
+import com.solarbiscuit.atmosphera.lib.client.AtmosClient;
 import com.solarbiscuit.atmosphera.lib.gpu.GpuResources;
 import com.solarbiscuit.atmosphera.lib.gpu.GpuTimers;
 import com.solarbiscuit.atmosphera.lib.options.AtmosReload;
 import com.solarbiscuit.atmosphera.lib.options.ProfileOps;
 import com.solarbiscuit.atmosphera.lib.shader.ShaderPatcher;
 import com.solarbiscuit.atmosphera.lib.state.AtmosState;
+import com.solarbiscuit.atmosphera.lib.world.SkySource;
+import com.solarbiscuit.atmosphera.lib.world.SunLook;
+import com.solarbiscuit.atmosphera.lib.world.SunSource;
 import net.minecraftforge.fml.InterModComms;
 import net.minecraftforge.fml.event.lifecycle.InterModEnqueueEvent;
 
@@ -32,6 +36,7 @@ public final class RatTestBridge {
                 RatTestBridge::status);
         op("gpu", 10_000, "GPU ms per frame and section, average of the last 10 s window; enabled: true/false switches the timers",
                 RatTestBridge::gpu);
+        op("sun", 10_000, "the drawn sun: style, by which mod, direction, disc radius (degrees), its light, glare and color", args -> sun());
         op("memory", 10_000, "live GL objects by type and owner, and texture memory", args -> memory());
         op("reload", 120_000, "reads every Atmosphera config again; shaders: false leaves the shaders alone", RatTestBridge::reload);
         op("dump_shaders", 10_000, "on: true/false; the patched terrain shaders are written out at the next compile", args -> {
@@ -117,6 +122,20 @@ public final class RatTestBridge {
         JsonObject out = new JsonObject();
         out.addProperty("enabled", GpuTimers.isEnabled());
         out.add("ms", sections);
+        return out;
+    }
+
+    private static JsonObject sun() {
+        JsonObject out = new JsonObject();
+        out.addProperty("style", SunLook.style().name());
+        out.addProperty("drawn_by", SunLook.drawnBy(AtmosClient.frame()));
+        out.addProperty("height_deg", Math.toDegrees(Math.asin(SunSource.dirY())));
+        out.addProperty("azimuth_yaw", Math.toDegrees(Math.atan2(-SunSource.dirX(), SunSource.dirZ())));
+        out.addProperty("radius_deg", Math.toDegrees(SkySource.sunRadius()));
+        out.addProperty("core", SunLook.core());
+        out.addProperty("glare", SunLook.glare());
+        out.addProperty("tint", String.format(java.util.Locale.ROOT, "%.2f %.2f %.2f", SunLook.tint(0), SunLook.tint(1), SunLook.tint(2)));
+        out.addProperty("skybox", SunSource.fromSkybox());
         return out;
     }
 
