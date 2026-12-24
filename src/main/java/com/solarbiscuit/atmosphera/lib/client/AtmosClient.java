@@ -4,6 +4,7 @@ import com.solarbiscuit.atmosphera.lib.AtmospheraLib;
 import com.solarbiscuit.atmosphera.lib.compat.AtmosCompat;
 import com.solarbiscuit.atmosphera.lib.compat.PackProfiles;
 import com.solarbiscuit.atmosphera.lib.debug.DebugFeatures;
+import com.solarbiscuit.atmosphera.lib.debug.RatTestBridge;
 import com.solarbiscuit.atmosphera.lib.debug.StatusCommand;
 import com.solarbiscuit.atmosphera.lib.feature.FeatureRegistry;
 import com.solarbiscuit.atmosphera.lib.gpu.FrameUniforms;
@@ -101,7 +102,7 @@ public final class AtmosClient {
         LibConfig.init();
         modBus.addListener(AtmosClient::setup);
         modBus.addListener(AtmosClient::reloadListeners);
-        modBus.addListener(com.solarbiscuit.atmosphera.lib.debug.RatTestBridge::send); // 0.20.1
+        modBus.addListener(RatTestBridge::send); // 0.20.1
         modBus.addListener((net.minecraftforge.client.event.RegisterKeyMappingsEvent e) -> e.register(RELOAD_KEY));
         MinecraftForge.EVENT_BUS.addListener(AtmosClient::clientTick);
         // Before anything of the frame reads the world clock (uniforms, wind for particles).
@@ -184,9 +185,9 @@ public final class AtmosClient {
         }
         AtmosState.addListener((state, tier) -> {
             try {
-                GpuTimers.setEnabled(LibConfig.gpuTimers.get());
+                GpuTimers.setEnabled(RatTestBridge.timers(LibConfig.gpuTimers.get()));
                 com.solarbiscuit.atmosphera.lib.gpu.PerfCounters.setEnabled(LibConfig.perfCounters.get());
-                ShaderPatcher.setDumpShaders(LibConfig.dumpShaders.get());
+                ShaderPatcher.setDumpShaders(RatTestBridge.dump(LibConfig.dumpShaders.get()));
             } catch (IllegalStateException notLoaded) {
                 // 0.18.0 (CORE-021): a refresh before the configs are read; the load refreshes again
             }

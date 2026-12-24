@@ -10,6 +10,7 @@ import com.solarbiscuit.atmosphera.lib.feature.FeatureRegistry;
 import com.solarbiscuit.atmosphera.lib.gpu.GpuResources;
 import com.solarbiscuit.atmosphera.lib.gpu.GpuTimers;
 import com.solarbiscuit.atmosphera.lib.options.AtmosReload;
+import com.solarbiscuit.atmosphera.lib.options.ProfileOps;
 import com.solarbiscuit.atmosphera.lib.shader.ShaderPatcher;
 import com.solarbiscuit.atmosphera.lib.state.AtmosState;
 import net.minecraftforge.fml.InterModComms;
@@ -35,11 +36,31 @@ public final class RatTestBridge {
         op("reload", 120_000, "reads every Atmosphera config again; shaders: false leaves the shaders alone", RatTestBridge::reload);
         op("dump_shaders", 10_000, "on: true/false; the patched terrain shaders are written out at the next compile", args -> {
             boolean on = flag(args, "on", true);
+            testDump = on;
             ShaderPatcher.setDumpShaders(on);
             JsonObject out = new JsonObject();
             out.addProperty("on", on);
             return out;
         });
+        // 0.21.0
+        op("setting", 30_000, "mod, key (section.key): a setting's value and default; value: sets it as the settings screen does",
+                ProfileOps::setting);
+        op("profiles", 30_000, "the presets now, the custom profiles, the active one and if it was changed; preset, save or load: a name",
+                ProfileOps::profiles);
+    }
+
+    /** 0.21.0: what a test switched wins over the option, which is applied again with every refresh and undid it (0.20.1). */
+    private static volatile Boolean testTimers;
+    private static volatile Boolean testDump;
+
+    public static boolean timers(boolean option) {
+        Boolean test = testTimers;
+        return test == null ? option : test;
+    }
+
+    public static boolean dump(boolean option) {
+        Boolean test = testDump;
+        return test == null ? option : test;
     }
 
     private static void op(String name, int timeoutMs, String help, Function<JsonObject, JsonObject> handler) {
@@ -88,7 +109,8 @@ public final class RatTestBridge {
 
     private static JsonObject gpu(JsonObject args) {
         if (args.has("enabled")) {
-            GpuTimers.setEnabled(flag(args, "enabled", true));
+            testTimers = flag(args, "enabled", true);
+            GpuTimers.setEnabled(testTimers);
         }
         JsonObject sections = new JsonObject();
         GpuTimers.lastAverages().forEach(sections::addProperty);

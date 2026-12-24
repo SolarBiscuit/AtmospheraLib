@@ -15,6 +15,8 @@ public final class HomeOptions {
 
     static AtmosOption<Boolean> locked;
     static AtmosOption<String> lockedProfile;
+    /** 0.21.0: the custom profile saved or loaded last; see {@link Profiles#active()}. */
+    static AtmosOption<String> activeProfile;
 
     private HomeOptions() {
     }
@@ -36,8 +38,10 @@ public final class HomeOptions {
                 "For modpacks: every Atmosphera setting keeps the values of locked_profile and cannot be changed in game.");
         config.fileOnly(false);
         lockedProfile = config.text("locked_profile", "", ChangeTier.LIVE, "Locked profile",
-                "The profile to hold while locked = true: low, medium, high, or the name of a file in "
+                "The profile to hold while locked = true: potato, low, medium, high, or the name of a file in "
                         + "config/Atmosphera/profiles/ without .toml. Empty: the settings stay as they are, read-only.");
+        activeProfile = config.text("active_profile", "", ChangeTier.LIVE, "Active profile",
+                "The custom profile saved or loaded last, for the profiles screen. Changing it here loads nothing.");
     }
 
     /** "Torrente 0.6.0 (8/8 features)"; "(off)" while switched off. */

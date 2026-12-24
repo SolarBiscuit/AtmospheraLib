@@ -103,6 +103,15 @@ public final class AtmosSettingsScreen extends Screen {
         graphics.drawCenteredString(font, title, width / 2, 12, 0xFFFFFF);
     }
 
+    /** 0.21.0: profile files dropped on the window go to the profiles screen, which imports them. */
+    @Override
+    public void onFilesDrop(List<java.nio.file.Path> files) {
+        ProfilesScreen profiles = new ProfilesScreen(this, () -> {
+        });
+        minecraft.setScreen(profiles);
+        profiles.onFilesDrop(files);
+    }
+
     private boolean applied;
 
     @Override
@@ -158,7 +167,7 @@ public final class AtmosSettingsScreen extends Screen {
         }
     }
 
-    /** 0.15.0: Low, Medium, High or Custom, for one mod or (null) the family; written to the files on "Done". */
+    /** 0.15.0: Potato, Low, Medium, High or Custom, for one mod or (null) the family; written to the files on "Done". */
     private Row presetRow(AtmosConfig config) {
         Profiles.Preset now = config == null ? Profiles.currentFamily() : Profiles.current(config);
         AbstractWidget widget = CycleButton.builder((Profiles.Preset p) -> (Component) Component.translatableWithFallback(

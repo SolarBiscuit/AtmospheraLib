@@ -131,7 +131,7 @@ public final class OptionsPage {
         return !Profiles.locked();
     }
 
-    /** 0.15.0: the Low/Medium/High row of a mod's page, or of the whole family ({@code config} null). */
+    /** 0.15.0: the Potato/Low/Medium/High row of a mod's page, or of the whole family ({@code config} null). */
     private static OptionImpl<Object, Profiles.Preset> presetRow(AtmosConfig config) {
         Component[] names = new Component[Profiles.Preset.values().length];
         for (Profiles.Preset preset : Profiles.Preset.values()) {
@@ -143,8 +143,8 @@ public final class OptionsPage {
                 .setName(LiveText.of(() -> (config == null ? "Preset for all mods" : "Preset")
                         + (Profiles.locked() ? " (locked by this modpack)" : "")))
                 .setTooltip(Component.literal("Quality settings of " + what + " in one step. Only settings that trade looks for "
-                        + "speed change; styles, colors and strengths stay yours. Custom: your own mix (choosing it changes "
-                        + "nothing)."))
+                        + "speed change; styles, colors and strengths stay yours. Potato, for weak graphics cards, may also switch "
+                        + "effects off; the other presets bring those back. Custom: your own mix (choosing it changes nothing)."))
                 .setControl(opt -> new CyclingControl<>(opt, Profiles.Preset.class, names))
                 .setImpact(OptionImpact.VARIES).setEnabledPredicate(OptionsPage::unlocked)
                 .setBinding((data, value) -> {
@@ -161,9 +161,9 @@ public final class OptionsPage {
     private static OptionImpl<Object, Boolean> profilesButton() {
         Component label = Component.translatableWithFallback("atmosphera.profiles.open", "Custom profiles...");
         return OptionImpl.createBuilder(boolean.class, STORAGE).setName(label)
-                .setTooltip(Component.literal("Save all your Atmosphera settings to a file, or load one "
-                        + "(config/Atmosphera/profiles/). Files copied in while the game runs show up after Refresh. Changes "
-                        + "made here and not applied yet are dropped."))
+                .setTooltip(Component.literal("Save all your Atmosphera settings to a file, or load, share and "
+                        + "import one (config/Atmosphera/profiles/). You can drop profile files on that screen. Changes made "
+                        + "here and not applied yet are dropped."))
                 .setControl(opt -> new RowControl(opt, label, () -> Minecraft.getInstance().setScreen(
                         new ProfilesScreen(Minecraft.getInstance().screen, OptionsPage::rereadLater))))
                 .setImpact(OptionImpact.LOW).setBinding((data, value) -> {
