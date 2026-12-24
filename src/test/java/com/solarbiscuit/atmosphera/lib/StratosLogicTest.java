@@ -37,7 +37,7 @@ class StratosLogicTest {
         for (int i = 0; i < types.length; i++) {
             Class<?> t = types[i];
             Class<?> boxed = t == int.class ? Integer.class : t == double.class ? Double.class : t == float.class ? Float.class
-                    : t == byte.class ? Byte.class : t == boolean.class ? Boolean.class : t;
+                    : t == long.class ? Long.class : t == byte.class ? Byte.class : t == boolean.class ? Boolean.class : t;
             if (!boxed.isInstance(args[i])) {
                 return false;
             }
@@ -52,6 +52,211 @@ class StratosLogicTest {
     // ---- the map ----------------------------------------------------------------------------------------------------
 
     private static final String GRID = "client.PrecipitationGrid";
+    private static final String SNOWFALL = "client.Snowfall";
+
+    // ---- 0.8.0: the snow line ------------------------------------------------------------------------------------------
+
+    private static int line(int coldFrom, int low, int high, int floor, int[] asked) throws Exception {
+        java.util.function.IntPredicate snows = y -> {
+            asked[0]++;
+            return y >= coldFrom;
+        };
+        for (Method m : Class.forName(STRATOS + GRID).getDeclaredMethods()) {
+            if (m.getName().equals("findLine")) {
+                return (int) m.invoke(null, snows, low, high, floor);
+            }
+        }
+        throw new NoSuchMethodException("findLine");
+    }
+
+    private static double share(int line, double y, int floor) throws Exception {
+        return ((Number) call(GRID, "share", null, line, y, floor)).doubleValue();
+    }
+
+    @Test
+    void theSnowLineIsFoundToAStep() throws Exception {
+        for (int floor : new int[] {-64, 0, -128}) {
+            int[] asked = {0};
+            assertEquals(0, line(Integer.MIN_VALUE, 64, 320, floor, asked), "snow at every height");
+            assertEquals(1, asked[0], "one question for a cold biome");
+            asked[0] = 0;
+            assertEquals(255, line(1000, 64, 320, floor, asked), "rain at every height");
+            assertEquals(2, asked[0], "two questions for a warm one");
+            for (int cold = 65; cold <= 320; cold++) {
+                asked[0] = 0;
+                int line = line(cold, 64, 320, floor, asked);
+                assertTrue(line > 0 && line < 255);
+                assertEquals(cold, floor + 2 * line, 2.0, "cold from " + cold);
+                assertTrue(asked[0] <= 10, asked[0] + " questions");
+            }
+        }
+    }
+
+    @Test
+    void sleetLiesFourBlocksAroundTheLine() throws Exception {
+        int line = (int) call(GRID, "lineOf", null, 120.0, -64);
+        assertEquals(0.0, share(line, 118.0, -64), 1e-6);
+        assertEquals(0.5, share(line, 120.0, -64), 1e-6);
+        assertEquals(1.0, share(line, 122.0, -64), 1e-6);
+        assertEquals(1.0, share(0, -1000.0, -64), 1e-6);
+        assertEquals(0.0, share(255, 100000.0, -64), 1e-6);
+        assertEquals(1, call(GRID, "lineOf", null, -5000.0, -64), "never one of the two ends");
+        assertEquals(254, call(GRID, "lineOf", null, 5000.0, -64));
+    }
+
+    @Test
+    void rainAndSnowAreLookedForAtTheCamerasHeight() throws Exception {
+        Object grid = grid(0, 0);
+        assertTrue((boolean) call(GRID, "fallsWithin", grid, 0.0, 0.0, 20.0, true, 60.0, 90.0, -64, true));
+        assertFalse((boolean) call(GRID, "fallsWithin", grid, 0.0, 0.0, 20.0, true, 60.0, 90.0, -64, false), "not read yet");
+        int line = (int) call(GRID, "lineOf", null, 120.0, -64);
+        for (int slot; (slot = (int) call(GRID, "poll", grid)) >= 0; ) {
+            call(GRID, "set", grid, slot, (byte) 2, line, 0);
+        }
+        double[][] cases = {{60, 90, 0, 1}, {100, 130, 1, 1}, {140, 180, 1, 0}}; // low, high, snow, rain
+        for (double[] c : cases) {
+            assertEquals(c[2] > 0, call(GRID, "fallsWithin", grid, 0.0, 0.0, 20.0, true, c[0], c[1], -64, false), "snow from " + c[0]);
+            assertEquals(c[3] > 0, call(GRID, "fallsWithin", grid, 0.0, 0.0, 20.0, false, c[0], c[1], -64, false), "rain from " + c[0]);
+        }
+        assertEquals(1.0, ((Number) call(GRID, "snowShare", grid, 0, 0, 200.0, -64)).doubleValue(), 1e-6);
+        call(GRID, "set", grid, (int) call(GRID, "slot", null, 0, 0), (byte) 4);
+        assertEquals(0.0, ((Number) call(GRID, "snowShare", grid, 0, 0, 200.0, -64)).doubleValue(), 1e-6, "sand");
+    }
+
+    @Test
+    void theTextureHoldsKindLineAndLight() throws Exception {
+        Object grid = grid(0, 0);
+        fill(grid);
+        call(GRID, "takeDirtyRows", grid);
+        int slot = (int) call(GRID, "slot", null, 2, 3);
+        call(GRID, "set", grid, slot, (byte) 2, 200, 14);
+        assertEquals(1L << 3, (long) call(GRID, "takeDirtyRows", grid));
+        call(GRID, "set", grid, slot, (byte) 2, 200, 9);
+        assertEquals(1L << 3, (long) call(GRID, "takeDirtyRows", grid), "another light alone is sent too");
+        java.nio.ByteBuffer rows = java.nio.ByteBuffer.allocate(64 * 4);
+        for (Method m : Class.forName(STRATOS + GRID).getDeclaredMethods()) {
+            if (m.getName().equals("write")) {
+                m.invoke(grid, rows, 3, 1);
+            }
+        }
+        assertEquals(0, rows.remaining());
+        assertEquals(2, rows.get(8));
+        assertEquals((byte) 200, rows.get(9));
+        assertEquals(9, rows.get(10));
+    }
+
+    // ---- 0.8.0: snowfall -----------------------------------------------------------------------------------------------
+
+    private static double snow(String name, Object... args) throws Exception {
+        return ((Number) call(SNOWFALL, name, null, args)).doubleValue();
+    }
+
+    @Test
+    void snowLeansAtMostThirtyDegrees() throws Exception {
+        double limit = Math.tan(Math.toRadians(30.0));
+        for (float strength = 0f; strength <= 1f; strength += 0.05f) {
+            for (float gust = 0f; gust <= 1f; gust += 0.25f) {
+                for (float style : new float[] {0.6f, 1f, 1.4f}) {
+                    double lean = snow("lean", strength, gust, style, 2f);
+                    assertTrue(lean >= 0.0 && lean <= limit, "lean " + lean);
+                }
+            }
+        }
+        assertTrue(snow("lean", 0.1f, 0f, 1f, 1f) < Math.tan(Math.toRadians(5.0)), "calm air: nearly straight down");
+        assertTrue(snow("lean", 1f, 0.6f, 1f, 1f) > Math.tan(Math.toRadians(28.0)), "a blizzard: near the limit");
+        assertEquals(0.0, snow("lean", 1f, 1f, 1.4f, 0f), 1e-9, "wind at 0%");
+    }
+
+    @Test
+    void burstsGrowWithTheWind() throws Exception {
+        double before = -1.0;
+        for (float strength = 0f; strength <= 1f; strength += 0.1f) {
+            double now = snow("bursts", strength, 0.3f, 1f);
+            assertTrue(now > before);
+            before = now;
+        }
+        assertEquals(1.5, snow("bursts", 1f, 1f, 2f), 1e-6);
+        assertEquals(0.0, snow("bursts", 1f, 1f, 0f), 1e-9);
+    }
+
+    @Test
+    void theSnowsWrapMovesNoFlakeInAnyBox() throws Exception {
+        java.lang.reflect.Field f = Class.forName(STRATOS + SNOWFALL).getDeclaredField("BOXES");
+        f.setAccessible(true);
+        for (int[] box : (int[][]) f.get(null)) {
+            assertEquals(0.0, 192.0 % box[0], 1e-9, "the camera's place wraps at 192");
+            for (int side : box) {
+                for (int eighths = 6; eighths <= 10; eighths++) {
+                    double boxes = 3840.0 * eighths / 8.0 / side;
+                    assertEquals(Math.rint(boxes), boxes, 1e-9, "box " + side + ", pace " + eighths / 8.0);
+                }
+            }
+        }
+    }
+
+    @Test
+    void flakeCountsKeepTheirLimits() throws Exception {
+        assertEquals(10000, call(SNOWFALL, "count", null, 10000, 1f, 1f, 1f));
+        assertEquals(48000, call(SNOWFALL, "count", null, 16000, 1f, 1.6f, 2f));
+        assertEquals(0, call(SNOWFALL, "count", null, 16000, 0f, 1f, 1f));
+        for (int boxes = 2; boxes <= 3; boxes++) {
+            int before = 0;
+            for (int box = 0; box < 3; box++) {
+                int end = (int) call(SNOWFALL, "boxEnd", null, 9999, boxes, box);
+                assertTrue(end >= before && end <= 9999);
+                before = end;
+            }
+            assertEquals(9999, call(SNOWFALL, "boxEnd", null, 9999, boxes, boxes - 1), "every flake has a box");
+        }
+    }
+
+    @Test
+    void iceGlittersOnlyInTheMorning() throws Exception {
+        assertEquals(1.0, snow("morning", 1500L), 1e-6);
+        for (long time : new long[] {6000L, 12000L, 18000L, 23000L}) {
+            assertEquals(0.0, snow("morning", time), 1e-6, "time " + time);
+        }
+        assertEquals(snow("morning", 1500L), snow("morning", 1500L - 24000L * 3), 1e-9, "a day time below 0");
+    }
+
+    private static byte[] cut(boolean[] solid, int width, int height) throws Exception {
+        for (Method m : Class.forName(STRATOS + "client.SnowSprites").getDeclaredMethods()) {
+            if (m.getName().equals("cut")) {
+                m.setAccessible(true);
+                return (byte[]) m.invoke(null, solid, width, height);
+            }
+        }
+        throw new NoSuchMethodException("cut");
+    }
+
+    private static int[] filled(byte[] cells) {
+        int[] n = new int[8];
+        for (int i = 0; i < cells.length; i++) {
+            n[i % 128 / 16] += cells[i] != 0 ? 1 : 0;
+        }
+        return n;
+    }
+
+    @Test
+    void pixelFlakesComeFromThePackOrAreBuiltIn() throws Exception {
+        for (int n : filled(cut(new boolean[0], 0, 0))) {
+            assertTrue(n >= 60, "a built-in flake fills some of its cell: " + n);
+        }
+        boolean[] full = new boolean[64 * 64];
+        java.util.Arrays.fill(full, true);
+        assertEquals(java.util.Arrays.toString(cut(new boolean[0], 0, 0)), java.util.Arrays.toString(cut(full, 64, 64)),
+                "one solid picture holds no flakes");
+        // eight flakes of two pixels side by side, and single pixels, which are not flakes
+        boolean[] pack = new boolean[64 * 64];
+        for (int i = 0; i < 8; i++) {
+            pack[i * 8 * 64 + 5] = pack[i * 8 * 64 + 6] = true;
+            pack[(i * 8 + 4) * 64 + 30] = true;
+        }
+        for (int n : filled(cut(pack, 64, 64))) {
+            assertEquals(2 * 8 * 8, n, "2x1 pixels, 8 times as large");
+        }
+        assertTrue(pack[5], "the picture itself is not changed");
+    }
 
     private static Object grid(int tx, int tz) throws Exception {
         Object grid = Class.forName(STRATOS + GRID).getConstructor().newInstance();

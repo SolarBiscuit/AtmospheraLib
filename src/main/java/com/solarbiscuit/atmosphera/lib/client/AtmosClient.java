@@ -87,6 +87,7 @@ public final class AtmosClient {
         com.solarbiscuit.atmosphera.lib.wind.ClientClock.leaveLevel();
         // 0.17.10: the sandstorm at the camera belongs to the level left behind.
         com.solarbiscuit.atmosphera.lib.world.SandSignal.clear();
+        com.solarbiscuit.atmosphera.lib.world.SnowSignal.clear(); // 0.19.3
         // 0.17.0: the wind's per-frame cache held the level until the next world rendered.
         com.solarbiscuit.atmosphera.lib.wind.Wind.leaveLevel();
         // At shutdown the library has freed the texture already; the delete is then skipped quietly.
