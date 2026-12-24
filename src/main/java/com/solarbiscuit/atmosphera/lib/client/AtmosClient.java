@@ -101,6 +101,7 @@ public final class AtmosClient {
         LibConfig.init();
         modBus.addListener(AtmosClient::setup);
         modBus.addListener(AtmosClient::reloadListeners);
+        modBus.addListener(com.solarbiscuit.atmosphera.lib.debug.RatTestBridge::send); // 0.20.1
         modBus.addListener((net.minecraftforge.client.event.RegisterKeyMappingsEvent e) -> e.register(RELOAD_KEY));
         MinecraftForge.EVENT_BUS.addListener(AtmosClient::clientTick);
         // Before anything of the frame reads the world clock (uniforms, wind for particles).
