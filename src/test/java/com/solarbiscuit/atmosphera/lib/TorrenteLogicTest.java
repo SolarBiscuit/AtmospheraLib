@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -13,9 +14,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -166,5 +170,62 @@ class TorrenteLogicTest {
 
     private static int merge(String text, List<String> surfaces, List<String> never) throws Exception {
         return (int) call("water.PuddleTable", "merge", null, json(text), surfaces, never);
+    }
+
+    // ---- puddle table (0.11.2) -------------------------------------------------------------------------------------
+
+    private static final byte NAMED_NO = 1;
+    private static final byte NAMED_YES = 2;
+
+    private static Object known(byte... entries) throws Exception {
+        Constructor<?> c = Class.forName(TORRENTE + "water.PuddleTable$Known").getDeclaredConstructor(byte[].class);
+        c.setAccessible(true);
+        return c.newInstance((Object) entries);
+    }
+
+    private static boolean holds(Object known, int id, Predicate<String> rule) throws Exception {
+        return (boolean) call("water.PuddleTable$Known", "holds", known, id, "state", rule);
+    }
+
+    @Test
+    void puddleEntriesWinOverTheRule() throws Exception {
+        Object known = known((byte) 0, NAMED_YES, NAMED_NO);
+        Predicate<String> never = s -> {
+            throw new AssertionError("a named state must not be tested");
+        };
+        assertTrue(holds(known, 1, never));
+        assertFalse(holds(known, 2, never));
+    }
+
+    @Test
+    void puddleRuleRunsOncePerStateAndOnlyWhenAsked() throws Exception {
+        AtomicInteger tests = new AtomicInteger();
+        Predicate<String> yes = s -> tests.incrementAndGet() > 0;
+        Predicate<String> no = s -> tests.incrementAndGet() < 0;
+        Object known = known(new byte[1000]);
+        assertEquals(0, tests.get());
+        assertTrue(holds(known, 5, yes));
+        assertTrue(holds(known, 5, no));
+        assertFalse(holds(known, 6, no));
+        assertFalse(holds(known, 6, yes));
+        assertEquals(2, tests.get());
+    }
+
+    @Test
+    void puddleStatesWithoutAnIdAreNotStored() throws Exception {
+        Object known = known(new byte[4]);
+        for (int id : new int[]{-1, 0, 4, 99}) {
+            assertTrue(holds(known, id, s -> true));
+            assertFalse(holds(known, id, s -> false));
+        }
+    }
+
+    @Test
+    void puddleRemeshOnlyWhenTheEntriesChange() throws Exception {
+        Object known = known((byte) 0, NAMED_YES, (byte) 0);
+        holds(known, 2, s -> true); // what mesh threads worked out is no change
+        assertTrue((boolean) call("water.PuddleTable$Known", "sameEntries", known, (Object) new byte[]{0, NAMED_YES, 0}));
+        assertFalse((boolean) call("water.PuddleTable$Known", "sameEntries", known, (Object) new byte[]{0, NAMED_YES, NAMED_NO}));
+        assertFalse((boolean) call("water.PuddleTable$Known", "sameEntries", known, (Object) new byte[]{0, NAMED_YES}));
     }
 }
