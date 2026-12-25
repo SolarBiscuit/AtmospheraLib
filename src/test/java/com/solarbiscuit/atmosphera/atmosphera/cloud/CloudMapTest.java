@@ -67,6 +67,24 @@ class CloudMapTest {
         }
     }
 
+    /** 0.24.1: rays stop at the highest cloud's top. Too low would cut clouds off flat, far too high would waste their steps. */
+    @Test
+    void theHighestTopIsNeitherTooLowNorFarTooHigh() {
+        for (CloudClimate.Front front : new CloudClimate.Front[] {CloudClimate.Front.NONE, RAIN, new CloudClimate.Front(1f, 1f, 1f)}) {
+            for (int hour = 0; hour < 4; hour++) {
+                byte[] map = map(SEED, 3_600.0 * hour, 0.0, 0.0, front);
+                int most = 0;
+                for (int cell = 0; cell < SIZE * SIZE; cell++) {
+                    if (cover(map, cell) >= 13) { // 0.05, under which the noise makes no cloud
+                        most = Math.max(most, map[cell * 4 + 2] & 255);
+                    }
+                }
+                assertTrue(builder.highest() * 255f >= most, "a top of " + most + " over " + builder.highest() * 255f);
+                assertTrue(builder.highest() * 255f <= most + 30, "a top of " + most + " far under " + builder.highest() * 255f);
+            }
+        }
+    }
+
     /** 10,000 blocks of travel: the cells two windows share are the same to the last bit, so a cloud never jumps. */
     @Test
     void travelChangesNoCloud() {
