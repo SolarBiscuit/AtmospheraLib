@@ -284,16 +284,16 @@ public final class OptionsPage {
 
     /**
      * A choice value in normal case: a translation ({@code atmosphera.options.value.<modid>.<enum>.<constant>}, lower
-     * case; 0.10.0 adds the mod id, so two mods' enums of the same name do not share keys) or the constant's name with
-     * each word capitalised ("VANILLA_PLUS" becomes "Vanilla Plus").
+     * case; 0.10.0 adds the mod id, so two mods' enums of the same name do not share keys), the constant's own title
+     * (0.23.0) or its name with each word capitalized ("VANILLA_PLUS" becomes "Vanilla Plus").
      */
     static Component[] valueNames(String modId, Class<?> enumClass) {
         Object[] constants = enumClass.getEnumConstants();
         Component[] names = new Component[constants.length];
         String prefix = "atmosphera.options.value." + modId + "." + enumClass.getSimpleName().toLowerCase(Locale.ROOT) + ".";
         for (int i = 0; i < constants.length; i++) {
-            String name = ((Enum<?>) constants[i]).name();
-            names[i] = Component.translatableWithFallback(prefix + name.toLowerCase(Locale.ROOT), AtmosConfig.normalCase(name));
+            Enum<?> constant = (Enum<?>) constants[i];
+            names[i] = Component.translatableWithFallback(prefix + constant.name().toLowerCase(Locale.ROOT), TomlComments.valueName(constant));
         }
         return names;
     }

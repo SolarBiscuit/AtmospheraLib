@@ -32,7 +32,7 @@ public final class HomeOptions {
                     + "without a restart. Its own settings are kept."));
         }
         config.fileOnly(false);
-        config.section(PROFILES, "Profiles", "Profiles: presets and saved settings (config/Atmosphera/profiles/).");
+        config.section(PROFILES, "Profiles", "Presets and saved settings (files in config/Atmosphera/profiles/).");
         config.fileOnly(true);
         locked = config.toggle("locked", false, ChangeTier.LIVE, "Lock the profile",
                 "For modpacks: every Atmosphera setting keeps the values of locked_profile and cannot be changed in game.");

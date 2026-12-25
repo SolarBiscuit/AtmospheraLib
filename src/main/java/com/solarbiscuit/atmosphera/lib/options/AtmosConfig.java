@@ -13,7 +13,6 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
@@ -146,6 +145,9 @@ public final class AtmosConfig {
     private String currentPage;
     private Group currentGroup;
     private boolean fileOnlyScope;
+    /** 0.23.0: for the next option's comment only; see {@link #cost} and {@link #needsRestart}. */
+    private String nextCost;
+    private boolean nextNeedsRestart;
     private final java.util.Set<AtmosOption<?>> overlapSwitches = new java.util.HashSet<>();
     private ForgeConfigSpec spec;
     private volatile boolean dirty;
@@ -190,17 +192,7 @@ public final class AtmosConfig {
 
     /** "light_shafts" becomes "Light Shafts"; "VANILLA_PLUS" becomes "Vanilla Plus". */
     public static String normalCase(String constant) {
-        StringBuilder out = new StringBuilder(constant.length());
-        for (String word : constant.split("_")) {
-            if (word.isEmpty()) {
-                continue;
-            }
-            if (out.length() > 0) {
-                out.append(' ');
-            }
-            out.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1).toLowerCase(Locale.ROOT));
-        }
-        return out.toString();
+        return TomlComments.normalCase(constant);
     }
 
     /** Starts a TOML section (closes the previous one) and opens the group of the same name, titled after it. */
@@ -302,7 +294,7 @@ public final class AtmosConfig {
 
     private void startSection(String name, String comment) {
         closeSection();
-        builder.comment(comment).push(name);
+        builder.comment(TomlComments.section(comment)).push(name);
         sections.add(name);
     }
 
@@ -327,27 +319,70 @@ public final class AtmosConfig {
         return this;
     }
 
-    /** The TOML comment: the tooltip, plus a note for {@link #fileOnly} options. */
-    private String comment(String tooltip) {
-        return fileOnlyScope ? tooltip + " Set in this file only (not shown in Video Settings)." : tooltip;
+    /**
+     * 0.23.0: what the option declared next costs, for its comment in the file ("about 0.05 ms of GPU time"). Measured
+     * numbers only, at 1440p on the test card named in the folder's README.txt. Master switches and quality choices need
+     * one (TomlCommentsTest).
+     */
+    public AtmosConfig cost(String text) {
+        nextCost = text;
+        return this;
+    }
+
+    /** 0.23.0: the option declared next applies after a restart; its tooltip and its comment say so. */
+    public AtmosConfig needsRestart() {
+        nextNeedsRestart = true;
+        return this;
+    }
+
+    private static final String RESTART_NOTE = " Restart the game to apply.";
+
+    /** 0.23.0: the comment of the option being declared; {@code place} null: it is in the file only. */
+    private TomlComments describe(String place, ChangeTier tier, String name, String tooltip) {
+        TomlComments comment = TomlComments.of(name).inGame(place).about(tooltip).applies(tier).cost(nextCost);
+        if (nextNeedsRestart) {
+            comment.applies(TomlComments.RESTART);
+        }
+        nextCost = null;
+        return comment;
+    }
+
+    /** "Atmosphera &gt; Air and fog", or null for {@link #fileOnly} options. */
+    private String place() {
+        ensureGroup();
+        return fileOnlyScope ? null : title + " > " + currentGroup.title;
+    }
+
+    /** The tooltip in the game; used after {@link #describe}. */
+    private String tooltip(String text) {
+        boolean restart = nextNeedsRestart;
+        nextNeedsRestart = false;
+        return restart ? text + RESTART_NOTE : text;
     }
 
     public AtmosOption<Boolean> toggle(String key, boolean defaultValue, ChangeTier tier, String name, String tooltip) {
-        ForgeConfigSpec.BooleanValue value = builder.comment(comment(tooltip)).define(key, defaultValue);
-        return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.TOGGLE, 0, 1, 1, null, value));
+        return toggle(place(), key, defaultValue, tier, name, tooltip);
+    }
+
+    private AtmosOption<Boolean> toggle(String place, String key, boolean defaultValue, ChangeTier tier, String name, String tooltip) {
+        ForgeConfigSpec.BooleanValue value = builder.comment(describe(place, tier, name, tooltip).plain(defaultValue).lines())
+                .define(key, defaultValue);
+        return add(new AtmosOption<>(this, path(key), name, tooltip(tooltip), tier, AtmosOption.Control.TOGGLE, 0, 1, 1, null, value));
     }
 
     public AtmosOption<Integer> slider(String key, int defaultValue, int min, int max, int step, ChangeTier tier,
                                        String name, String tooltip) {
-        ForgeConfigSpec.IntValue value = builder.comment(comment(tooltip)).defineInRange(key, defaultValue, min, max);
-        return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.SLIDER, min, max, step, null, value));
+        ForgeConfigSpec.IntValue value = builder.comment(describe(place(), tier, name, tooltip).plain(defaultValue).lines())
+                .defineInRange(key, defaultValue, min, max);
+        return add(new AtmosOption<>(this, path(key), name, tooltip(tooltip), tier, AtmosOption.Control.SLIDER, min, max, step, null, value));
     }
 
     /** A multiplier stored as a double (1.0 = 100 %) and shown as a percentage slider in 5 % steps. */
     public AtmosOption<Double> percent(String key, double defaultValue, double min, double max, ChangeTier tier,
                                        String name, String tooltip) {
-        ForgeConfigSpec.DoubleValue value = builder.comment(comment(tooltip)).defineInRange(key, defaultValue, min, max);
-        return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.PERCENT,
+        ForgeConfigSpec.DoubleValue value = builder.comment(describe(place(), tier, name, tooltip).percent(defaultValue).lines())
+                .defineInRange(key, defaultValue, min, max);
+        return add(new AtmosOption<>(this, path(key), name, tooltip(tooltip), tier, AtmosOption.Control.PERCENT,
                 (int) Math.round(min * 100), (int) Math.round(max * 100), 5, null, value));
     }
 
@@ -356,9 +391,9 @@ public final class AtmosConfig {
      * the settings screens (they have no text field). An invalid value falls back to the default.
      */
     public AtmosOption<String> color(String key, String defaultValue, ChangeTier tier, String name, String tooltip) {
-        ForgeConfigSpec.ConfigValue<String> value = builder.comment(tooltip + " Hex color, #RRGGBB (set in this file only).")
+        ForgeConfigSpec.ConfigValue<String> value = builder.comment(describe(null, tier, name, tooltip).color(defaultValue).lines())
                 .define(key, defaultValue, v -> v instanceof String s && AtmosOption.parseRgb(s) >= 0);
-        return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.COLOR, 0, 0, 1, null, value));
+        return add(new AtmosOption<>(this, path(key), name, tooltip(tooltip), tier, AtmosOption.Control.COLOR, 0, 0, 1, null, value));
     }
 
     /**
@@ -369,21 +404,23 @@ public final class AtmosConfig {
                                                           String name, String tooltip) {
         List<String> def = List.copyOf(defaultValue);
         ForgeConfigSpec.ConfigValue<List<? extends String>> value = builder
-                .comment(tooltip + " A list of strings (set in this file only).")
+                .comment(describe(null, tier, name, tooltip).list(def).lines())
                 .defineListAllowEmpty(List.of(key), () -> def, entry -> entry instanceof String);
-        return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.LIST, 0, 0, 1, null, value));
+        return add(new AtmosOption<>(this, path(key), name, tooltip(tooltip), tier, AtmosOption.Control.LIST, 0, 0, 1, null, value));
     }
 
     /** A plain string (0.15.0). TOML only: it is not shown in the settings screens. */
     public AtmosOption<String> text(String key, String defaultValue, ChangeTier tier, String name, String tooltip) {
-        ForgeConfigSpec.ConfigValue<String> value = builder.comment(tooltip + " (Set in this file only.)")
+        ForgeConfigSpec.ConfigValue<String> value = builder.comment(describe(null, tier, name, tooltip).string(defaultValue).lines())
                 .define(key, defaultValue, v -> v instanceof String);
-        return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.TEXT, 0, 0, 1, null, value));
+        return add(new AtmosOption<>(this, path(key), name, tooltip(tooltip), tier, AtmosOption.Control.TEXT, 0, 0, 1, null, value));
     }
 
     /** 0.15.0: a whole-mod switch (its row shows the mod's icon, version and status). */
     public AtmosOption<Boolean> moduleSwitch(String modId, String name, String tooltip) {
-        AtmosOption<Boolean> option = toggle(modId, true, ChangeTier.LIVE, name, tooltip);
+        // 0.23.0: the same comment whether the mod is installed or not, or Forge would rewrite the file each time one is added
+        ensureGroup();
+        AtmosOption<Boolean> option = toggle(title + " > " + currentGroup.title, modId, true, ChangeTier.LIVE, name, tooltip);
         option.moduleId = modId;
         return option;
     }
@@ -404,10 +441,29 @@ public final class AtmosConfig {
         return !(rule instanceof ForgeConfigSpec.ValueSpec valueSpec) || valueSpec.test(typed);
     }
 
+    /** A choice whose tooltip explains the values in running text; the overload below says it once for file and game. */
     public <E extends Enum<E>> AtmosOption<E> choice(String key, E defaultValue, ChangeTier tier, String name, String tooltip) {
-        ForgeConfigSpec.EnumValue<E> value = builder.comment(comment(tooltip)).defineEnum(key, defaultValue);
-        return add(new AtmosOption<>(this, path(key), name, tooltip, tier, AtmosOption.Control.CYCLE, 0, 0, 1,
-                defaultValue.getDeclaringClass(), value));
+        return choice(key, defaultValue, tier, name, tooltip, new String[0]);
+    }
+
+    /**
+     * 0.23.0: a choice with one sentence for each value, in the enum's order: a line of its own in the file's comment, and in
+     * the game's tooltip under the name the game shows for it.
+     */
+    public <E extends Enum<E>> AtmosOption<E> choice(String key, E defaultValue, ChangeTier tier, String name, String tooltip,
+                                                     String... meanings) {
+        Class<E> type = defaultValue.getDeclaringClass();
+        TomlComments comment = describe(place(), tier, name, tooltip).plain(defaultValue);
+        StringBuilder shown = new StringBuilder(tooltip(tooltip));
+        if (meanings.length > 0) {
+            E[] constants = type.getEnumConstants();
+            comment.values(constants, meanings);
+            for (int i = 0; i < constants.length; i++) {
+                shown.append(i == 0 ? "\n\n" : "\n").append(TomlComments.valueName(constants[i])).append(": ").append(meanings[i]);
+            }
+        }
+        ForgeConfigSpec.EnumValue<E> value = builder.comment(comment.lines()).defineEnum(key, defaultValue);
+        return add(new AtmosOption<>(this, path(key), name, shown.toString(), tier, AtmosOption.Control.CYCLE, 0, 0, 1, type, value));
     }
 
     /** A server view's toggle over a value of the mod's own server spec (0.10.0); see {@link #serverView}. */
@@ -439,7 +495,7 @@ public final class AtmosConfig {
                 && !enabled.isFileOnly()) {
             headerSwitch(enabled);
         }
-        AtmosOption<Boolean> respect = toggle(key + "_respect_overlap", true, ChangeTier.LIVE,
+        AtmosOption<Boolean> respect = toggle(DEFER_PLACE, key + "_respect_overlap", true, ChangeTier.LIVE,
                 title + ": " + withoutTitle(name), // 0.9.2: in the library page's defer group, named by mod
                 "Turn " + name + " off while a shaderpack or another mod already provides the same effect. "
                         + "Off forces it on where that is technically possible (a log warning says so).");
@@ -447,6 +503,9 @@ public final class AtmosConfig {
         currentGroup.entries.remove(respect);
         return new FeatureSwitch(enabled, respect);
     }
+
+    /** Where the settings screens show every mod's defer switches. */
+    private static final String DEFER_PLACE = "Atmosphera Home > Defer to shaderpacks and other mods";
 
     /** "Atmosphera sky" becomes "Sky" under "Atmosphera: " (the group names the mod already). */
     private String withoutTitle(String name) {

@@ -25,6 +25,7 @@ public final class AtmospheraLib {
         // (tools/common/voxy-glsl-check) builds the mods outside Forge's networking and skips it.
         if (!Boolean.getBoolean("atmosphera.offlineDump")) {
             com.solarbiscuit.atmosphera.lib.net.AtmosNet.init();
+            com.solarbiscuit.atmosphera.lib.options.ConfigReadme.write(); // 0.23.0: both sides, the server has files too
             // 0.14.0 (PF-LIB-17): the values of server views are cached per server tick (0.18.0: only theirs).
             net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(
                     (net.minecraftforge.event.TickEvent.ServerTickEvent e) -> {

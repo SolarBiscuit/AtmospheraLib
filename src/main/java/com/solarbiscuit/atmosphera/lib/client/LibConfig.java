@@ -34,33 +34,39 @@ public final class LibConfig {
         // 0.10.0: was "Atmosphera", the sky mod's name. 0.15.0: the family's start page.
         AtmosConfig config = AtmosConfig.create(AtmospheraLib.MOD_ID, "Atmosphera Home");
         com.solarbiscuit.atmosphera.lib.options.HomeOptions.declare(config);
-        config.section("general", "AtmospheraLib: shared settings for the Atmosphera mods (Gale, Torrente, Lumis).");
+        config.section("general", "Shared settings of the Atmosphera mods, most of them for testing and for other mods' LODs.");
         gpuTimers = config.toggle("gpu_timers", false, ChangeTier.LIVE, "GPU timers",
                 "Measure the GPU time of Atmosphera's passes and write it to logs/atmospheralib-gpu.csv every 10 s.");
         perfCounters = config.toggle("perf_counters", false, ChangeTier.LIVE, "Performance counters",
                 "Measure the CPU time, draw calls, GL state calls and fragment-shader work of Atmosphera's passes (and "
                         + "the whole frame), and each mod's binds, uploads, off-heap and video memory. Written to "
-                        + "logs/atmospheralib-cpu.csv, -gl.csv and -memory.csv every 10 s. For benchmarks; costs a little "
-                        + "CPU while on.");
+                        + "logs/atmospheralib-cpu.csv, -gl.csv and -memory.csv every 10 s. For benchmarks; it costs a little "
+                        + "CPU time while on.");
         debugLine = config.toggle("debug_line", false, ChangeTier.LIVE, "F3 status line",
                 "Show how many Atmosphera features run, and the shaderpack state, on the F3 screen.");
         dumpShaders = config.toggle("dump_shaders", false, ChangeTier.RECOMPILE, "Dump patched shaders",
                 "Write the patched terrain shaders to logs/atmospheralib-shaders/ when they are compiled (for debugging).");
         glsl460 = config.toggle("glsl_460", true, ChangeTier.RECOMPILE, "GLSL 4.60",
                 "With OpenGL 4.6, the Atmosphera mods' terrain and screen shaders are compiled as GLSL 4.60 (newer "
-                        + "functions for later features; no change in look or speed). Off: GLSL 3.30, as before 0.17.3. "
+                        + "functions for later features; no change in look or speed). Off: GLSL 3.30. "
                         + "A screen shader that fails at 4.60 falls back to 3.30 by itself. Screen shaders follow after a "
                         + "restart or /atmosphera reload shaders.");
+        config.needsRestart();
         voxyBackend = config.choice("voxy_backend", com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.Mode.AUTO, ChangeTier.LIVE,
                 "Voxy LOD shading",
-                "How Torrente water and Gale sway reach Voxy's distant LOD terrain, so it matches the terrain nearby. "
-                        + "AUTO: NeoVoxy's extension API, else patching Voxy's LOD shaders directly. NATIVE / TEXT_PATCH: only that one. "
-                        + "OFF: LODs keep Voxy's own look. Restart the game to apply.");
+                "How the Atmosphera mods' water, light and sway reach the distant terrain (LODs) of NeoVoxy and Voxy, so it matches the "
+                        + "terrain nearby.",
+                "NeoVoxy's own extension API where it exists, else a patch of Voxy's shaders. The best choice for nearly everyone.",
+                "only NeoVoxy's extension API.",
+                "only the patch of Voxy's shaders.",
+                "distant terrain keeps Voxy's own look.");
+        config.needsRestart();
         dhSupport = config.choice("dh_support", com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.Mode.AUTO, ChangeTier.LIVE,
                 "Distant Horizons support",
-                "AUTO: when Distant Horizons is installed, haze and shafts stop at its LOD terrain, "
-                        + "the Atmosphera mods shade it, and a mod that owns the LOD fog replaces DH's fog. "
-                        + "OFF: DH is left alone. Restart the game to apply.");
+                "Whether the Atmosphera mods work on the distant terrain of Distant Horizons.",
+                "when Distant Horizons is installed, haze and light shafts stop at its terrain, the Atmosphera mods shade it, and a mod "
+                        + "that owns the distant fog replaces its fog.",
+                "Distant Horizons is left alone.");
         dhTerrainProgram = config.toggle("dh_terrain_program", true, ChangeTier.LIVE, "Shading on Distant Horizons LODs",
                 "The Atmosphera mods' LOD shading (Lumis sunlight and shadows, Torrente water, Gale canopy; "
                         + "each keeps its own switch) runs inside Distant Horizons' terrain shader, as on "

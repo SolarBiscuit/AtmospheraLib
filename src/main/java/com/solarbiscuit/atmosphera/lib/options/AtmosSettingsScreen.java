@@ -269,7 +269,7 @@ public final class AtmosSettingsScreen extends Screen {
                 String prefix = "atmosphera.options.value." + config.modId() + "."
                         + option.enumClass.getSimpleName().toLowerCase(Locale.ROOT) + ".";
                 widget = CycleButton.builder((Object v) -> (Component) Component.translatableWithFallback(
-                                prefix + ((Enum<?>) v).name().toLowerCase(Locale.ROOT), AtmosConfig.normalCase(((Enum<?>) v).name())))
+                                prefix + ((Enum<?>) v).name().toLowerCase(Locale.ROOT), TomlComments.valueName((Enum<?>) v)))
                         .withValues(Arrays.asList(constants)).withInitialValue(o.get()).displayOnlyValue()
                         .create(0, 0, 120, 20, name, (button, value) -> o.set(value));
             }
