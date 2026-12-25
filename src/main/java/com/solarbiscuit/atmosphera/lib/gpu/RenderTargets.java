@@ -180,6 +180,11 @@ public final class RenderTargets {
         cached = null;
     }
 
+    /** 0.23.1: a target of a size of its own, whatever the screen's: call {@link Target#ensure(int, int)} before each use. */
+    public static Target sized(String owner, int internalFormat, boolean linear) {
+        return new Target(owner, 1, internalFormat, linear);
+    }
+
     /** A ping-pong pair for temporal passes (0.6.0). */
     public static History history(String owner, int divisor, int internalFormat) {
         return new History(owner, divisor, internalFormat);
@@ -266,8 +271,12 @@ public final class RenderTargets {
 
         /** (Re)allocates to the scene size / divisor. Call before each use; cheap when nothing changed. */
         public boolean ensure(Scene scene) {
-            int w = Math.max(1, (scene.width() + divisor - 1) / divisor);
-            int h = Math.max(1, (scene.height() + divisor - 1) / divisor);
+            return ensure(Math.max(1, (scene.width() + divisor - 1) / divisor),
+                    Math.max(1, (scene.height() + divisor - 1) / divisor));
+        }
+
+        /** 0.23.1: (re)allocates to {@code w} by {@code h}, for a {@link RenderTargets#sized} target. */
+        public boolean ensure(int w, int h) {
             if (texture != 0 && w == width && h == height) {
                 return true;
             }

@@ -84,6 +84,13 @@ class AtmosNetTest {
         return b;
     }
 
+    private static FriendlyByteBuf withFlag(boolean withdrawn) {
+        FriendlyByteBuf b = weatherHead("minecraft:overworld");
+        b.writeLong(500L);
+        b.writeBoolean(withdrawn);
+        return b;
+    }
+
     @Test
     void weatherTails() {
         AtmosNet.WeatherMessage.Parts none = AtmosNet.WeatherMessage.decodeParts(weatherHead("minecraft:overworld"));
@@ -100,6 +107,14 @@ class AtmosNetTest {
         both.writeLong(500L);
         both.writeBoolean(true);
         assertTrue(AtmosNet.WeatherMessage.decodeParts(both).withdrawn());
+        assertEquals(-1L, AtmosNet.WeatherMessage.decodeParts(withFlag(false)).state().since(), "a server before 0.23.1");
+
+        FriendlyByteBuf since = withFlag(false); // 0.23.1
+        since.writeLong(77L);
+        AtmosNet.WeatherMessage.Parts t = AtmosNet.WeatherMessage.decodeParts(since);
+        assertEquals(77L, t.state().since());
+        assertEquals(500L, t.state().stormAt());
+        assertFalse(t.withdrawn());
 
         for (int tail = 1; tail < 8; tail++) {
             FriendlyByteBuf broken = weatherHead("minecraft:overworld");

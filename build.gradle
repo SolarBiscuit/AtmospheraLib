@@ -81,7 +81,7 @@ dependencies {
     testImplementation sourceSets.stubs.output
     // Class and resource folders, never the jars (reobfJar rewrites those to SRG names). Lazy: those projects are
     // configured after this one.
-    testRuntimeOnly files({ ['Gale', 'Torrente', 'Lumis', 'Atmosphera', 'Stratos'].collect { project(":$it").sourceSets.main.output } })
+    testImplementation files({ ['Gale', 'Torrente', 'Lumis', 'Atmosphera', 'Stratos'].collect { project(":$it").sourceSets.main.output } })
 }
 
 // T0 on another JDK: gradlew :AtmospheraLib:test -PtestJdk=21 (or 25); mc-testkit's jdk-matrix runs all three at once.

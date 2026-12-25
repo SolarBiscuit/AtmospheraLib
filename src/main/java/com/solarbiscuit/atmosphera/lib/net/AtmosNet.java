@@ -165,6 +165,8 @@ public final class AtmosNet {
             buf.writeLong(s.stormAt());
             // 0.10.3: appended the same way; an older client ignores it, an older server's packet has none.
             buf.writeBoolean(m.withdrawn);
+            // 0.23.1: appended the same way.
+            buf.writeLong(s.since());
         }
 
         static WeatherMessage decode(FriendlyByteBuf buf) {
@@ -198,10 +200,11 @@ public final class AtmosNet {
                 throw new DecoderException("Atmosphera weather: " + tail + " trailing bytes");
             }
             long stormAt = tail >= 8 ? buf.readLong() : -1L;
+            boolean withdrawn = buf.readableBytes() >= 1 && buf.readBoolean();
+            long since = buf.readableBytes() >= 8 ? buf.readLong() : -1L; // 0.23.1
             // 0.11.1: a NaN or infinite value from a buggy server would reach the uniforms; replaced and clamped.
             Weather.State state = new Weather.State(type, intensity, windFactor, next, nextIntensity, changeAt, seed,
-                    contrast, stormAt);
-            boolean withdrawn = buf.readableBytes() >= 1 && buf.readBoolean();
+                    contrast, stormAt, since);
             return new Parts(dimension, state, withdrawn);
         }
 

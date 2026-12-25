@@ -62,10 +62,11 @@ public final class Weather {
      * A level's weather as its source states it. {@code changeAt}: the game time of the next change, or -1 when
      * unknown; {@code next}: what follows then. {@code contrast} and {@code seed} shape the regional cells
      * ({@link #intensityAt}); contrast 0 is the same weather everywhere. {@code stormAt} (0.10.2): the game time
-     * thunder starts within the current spell, or -1 when none is due or unknown.
+     * thunder starts within the current spell, or -1 when none is due or unknown. {@code since} (0.23.1): the game time
+     * the current rain, or the dry spell, began, or -1 when unknown; {@link #publish} fills it in.
      */
     public record State(Type type, float intensity, float windFactor, Type next, float nextIntensity, long changeAt,
-                        long seed, float contrast, long stormAt) {
+                        long seed, float contrast, long stormAt, long since) {
         /** 0.18.0 (WMS-010): no missing kind and no NaN or infinity, whoever states it (they would reach the uniforms). */
         public State {
             type = type == null ? Type.CLEAR : type;
@@ -76,10 +77,29 @@ public final class Weather {
             contrast = Float.isFinite(contrast) ? contrast : 0f;
         }
 
+        /** Without the time it began (before 0.23.1): what a weather mod states. */
+        public State(Type type, float intensity, float windFactor, Type next, float nextIntensity, long changeAt,
+                     long seed, float contrast, long stormAt) {
+            this(type, intensity, windFactor, next, nextIntensity, changeAt, seed, contrast, stormAt, -1L);
+        }
+
         /** Without a storm time (before 0.10.2). */
         public State(Type type, float intensity, float windFactor, Type next, float nextIntensity, long changeAt,
                      long seed, float contrast) {
-            this(type, intensity, windFactor, next, nextIntensity, changeAt, seed, contrast, -1L);
+            this(type, intensity, windFactor, next, nextIntensity, changeAt, seed, contrast, -1L, -1L);
+        }
+
+        /**
+         * 0.23.1: this state with the time its rain or dry spell began: the one it names itself, else {@code before}'s while
+         * neither began nor ended, else {@code now}; unknown when there was no state before.
+         */
+        State began(State before, long now) {
+            if (since >= 0L) {
+                return this;
+            }
+            long at = before == null ? -1L : (before.type == Type.CLEAR) == (type == Type.CLEAR) ? before.since : now;
+            return at < 0L ? this
+                    : new State(type, intensity, windFactor, next, nextIntensity, changeAt, seed, contrast, stormAt, at);
         }
     }
 
@@ -96,6 +116,8 @@ public final class Weather {
         public long ticksToChange = -1;
         /** 0.10.2: game ticks until thunder starts within the current spell, or -1 when none is due or unknown. */
         public long ticksToStorm = -1;
+        /** 0.23.1: game ticks since the current rain, or the dry spell, began, or -1 when unknown. */
+        public long ticksSince = -1;
         /** True when a weather mod's state stands behind this (not the vanilla default). */
         public boolean modelled;
 
@@ -140,10 +162,12 @@ public final class Weather {
      * differs from the last one, and to every player who arrives there. Server thread.
      */
     public static void publish(net.minecraft.server.level.ServerLevel level, String source, State state) {
-        State before = SERVER.put(level.dimension(), state);
+        State before = SERVER.get(level.dimension());
+        State now = state.began(before, level.getGameTime());
+        SERVER.put(level.dimension(), now);
         PUBLISHER.put(level.dimension(), source == null ? "?" : source);
-        if (!state.equals(before)) {
-            com.solarbiscuit.atmosphera.lib.net.AtmosNet.sendWeather(level, state);
+        if (!now.equals(before)) {
+            com.solarbiscuit.atmosphera.lib.net.AtmosNet.sendWeather(level, now);
         }
     }
 
@@ -200,6 +224,11 @@ public final class Weather {
         syncedPaused = paused;
     }
 
+    /** 0.23.1: the state a weather mod gives this level, on either side, or null when none does. Any thread. */
+    public static State state(Level level) {
+        return stateFor(level);
+    }
+
     private static State stateFor(Level level) {
         if (level.isClientSide()) {
             return syncedPaused ? null : SYNCED.get(level.dimension());
@@ -221,11 +250,13 @@ public final class Weather {
             out.nextIntensity = state.nextIntensity;
             out.ticksToChange = state.changeAt < 0 ? -1 : Math.max(0L, state.changeAt - level.getGameTime());
             out.ticksToStorm = state.stormAt < 0 ? -1 : Math.max(0L, state.stormAt - level.getGameTime());
+            out.ticksSince = state.since < 0 ? -1 : Math.max(0L, level.getGameTime() - state.since);
             out.modelled = true;
             return;
         }
         Provider p = provider;
         out.ticksToStorm = -1;
+        out.ticksSince = -1;
         if (p != null && level.isClientSide() && p.current(level, partialTick, out)) {
             out.modelled = true;
             return;
@@ -247,6 +278,7 @@ public final class Weather {
         out.nextIntensity = 0f;
         out.ticksToChange = -1;
         out.ticksToStorm = -1;
+        out.ticksSince = -1;
         out.modelled = false;
     }
 
@@ -260,7 +292,15 @@ public final class Weather {
         if (state == null || state.contrast <= 0f) {
             return levelIntensity;
         }
-        double t = com.solarbiscuit.atmosphera.lib.wind.AtmosClock.worldSeconds(level, partialTick);
+        return intensityAt(state, x, z, com.solarbiscuit.atmosphera.lib.wind.AtmosClock.worldSeconds(level, partialTick), levelIntensity);
+    }
+
+    /** 0.23.1: the same for a state and a world-clock time given, for a caller on another thread or at another moment. */
+    public static float intensityAt(State state, double x, double z, double seconds, float levelIntensity) {
+        if (state.contrast <= 0f) {
+            return levelIntensity;
+        }
+        double t = seconds;
         // The cells drift along a direction of the spell's own, about 5 blocks a second.
         double angle = (state.seed & 0xFFFF) / 65536.0 * Math.PI * 2.0;
         double u = (x - Math.cos(angle) * 5.0 * t) / 900.0;
