@@ -336,6 +336,40 @@ class ProfilesTest {
         assertEquals(true, bloom.get(), "Potato's choice is taken back");
     }
 
+    /** Atmosphera 0.25.0: Potato has no clouds of ours, the others one quality each, and a saved profile brings everything back. */
+    @Test
+    void cloudsFollowPresetsAndProfiles() {
+        AtmosOption<?> clouds = option("atmosphera", "clouds.enabled");
+        AtmosOption<?> quality = option("atmosphera", "clouds.quality");
+        AtmosOption<?> amount = option("atmosphera", "clouds.amount");
+        amount.setIfChanged(0.4);
+        for (Preset preset : PRESETS) {
+            Profiles.applyFamily(preset);
+            assertEquals(preset != Preset.POTATO, clouds.get(), preset.name());
+            assertEquals(preset == Preset.POTATO ? "LOW" : preset.name(), quality.fileValue(), preset.name());
+            assertEquals(0.4, amount.get(), "a matter of taste, no preset touches it");
+        }
+        Profiles.applyFamily(Preset.POTATO);
+        Profiles.applyFamily(Preset.MEDIUM);
+        assertEquals(true, clouds.get(), "Potato's choice is taken back");
+        clouds.setIfChanged(false);
+        Profiles.applyFamily(Preset.HIGH);
+        assertEquals(false, clouds.get(), "the player's own choice");
+        AtmosOption<?> off = option("atmosphera", "clouds.when_off");
+        off.setIfChanged(off.fromFile("NONE"));
+        assertTrue(Profiles.save("Bare sky"));
+        for (AtmosOption<?> o : mod("atmosphera").options()) {
+            o.setIfChanged(o.fromFile(o.defaultFileValue()));
+        }
+        assertEquals(true, clouds.get());
+        assertNotNull(Profiles.load("Bare sky"));
+        assertEquals(false, clouds.get());
+        assertEquals("NONE", off.fileValue());
+        assertEquals("HIGH", quality.fileValue());
+        assertEquals(0.4, amount.get());
+        assertTrue(Profiles.matches("Bare sky"));
+    }
+
     // ---- lock ----
 
     @Test

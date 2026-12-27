@@ -10,6 +10,9 @@ import com.solarbiscuit.atmosphera.lib.client.AtmosClient;
  * is installed: it extends a DH API class. No allocation.
  */
 final class DhRenderListener extends DhApiBeforeRenderEvent {
+    /** False for an older DH without the projection in its event. */
+    private boolean projection = true;
+
     @Override
     public void beforeRender(DhApiCancelableEventParam<DhApiRenderParam> event) {
         DhApiRenderParam param = event.value;
@@ -18,6 +21,16 @@ final class DhRenderListener extends DhApiBeforeRenderEvent {
         }
         DhBridge.near = param.nearClipPlane;
         DhBridge.far = param.farClipPlane;
+        if (projection) {
+            try {
+                DhBridge.DEPTH.projection(param.dhProjectionMatrix.m22, param.dhProjectionMatrix.m23);
+            } catch (LinkageError | NullPointerException e) {
+                projection = false;
+            }
+        }
+        if (!projection) {
+            DhBridge.DEPTH.planes(param.nearClipPlane, param.farClipPlane);
+        }
         DhBridge.levelWrapper = param.clientLevelWrapper;
         DhBridge.lastRenderFrame = AtmosClient.frame();
     }

@@ -445,7 +445,7 @@ public final class DhSurfacePass {
                 vec3 atmosPos = atmosRay * (min(atmosAxis, 1e6) / max(dot(atmosRay, atmosFwd), 1e-3));
                 vec3 atmosN = cross(dFdx(atmosPos), dFdy(atmosPos));
                 atmosN = dot(atmosN, atmosN) > 1e-12 ? normalize(atmosN) : vec3(0.0, 1.0, 0.0);
-                if (atmosDepth >= 1.0 || atmosAxis > 1e8) {
+                if (atmosAxis > 1e8) {
                     fragColor = atmosSrc;
                     return;
                 }

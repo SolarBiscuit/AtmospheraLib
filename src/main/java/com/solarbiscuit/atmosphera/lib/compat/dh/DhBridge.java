@@ -16,7 +16,7 @@ import java.util.List;
  * only when DH is installed.
  * <ul>
  *   <li><b>Depth</b> for post passes that must stop at distant terrain (Atmosphera haze, Lumis shafts):
- *       {@link #depthTexture}, {@link #GLSL}. Frame slot {@code atmos_Dh}: x near plane, y far plane (blocks), z 1
+ *       {@link #depthTexture}, {@link #GLSL}. Frame slot {@code atmos_Dh}: x near plane, y far plane (blocks), w 1 = reversed ({@link DhDepth}), z 1
  *       while DH drew LODs this frame or the last one.</li>
  *   <li><b>Textures</b> (0.12.0): the ids are re-read when DH recreates its textures
  *       ({@code DhApiColorDepthTextureCreatedEvent}) or unloads a level, not polled every 60 frames (still the
@@ -50,6 +50,8 @@ public final class DhBridge {
     private static String status = "not installed";
     private static final List<String> BOUND = new ArrayList<>();
 
+    /** 0.23.3: how DH's depth is read, from the projection of the last frame it drew. Render thread. */
+    static final DhDepth DEPTH = new DhDepth();
     static volatile float near;
     static volatile float far;
     /** 0.11.1: far in the past without overflow ({@code frame - Long.MIN_VALUE} wrapped negative: "rendering"). */
@@ -107,6 +109,7 @@ public final class DhBridge {
             }
             tryBind(bind, events, abstractEvents + "DhApiLevelUnloadEvent", "level unload", DhEventListeners::levelUnload);
             tryBind(bind, events, abstractEvents + "DhApiBeforeFogRenderEvent", "fog", DhEventListeners::fog);
+            tryBind(bind, events, abstractEvents + "DhApiBeforeGenericObjectRenderEvent", "clouds", DhEventListeners::clouds);
             tryBind(bind, events, abstractEvents + "DhApiBeforeApplyShaderRenderEvent", "surface pass",
                     DhEventListeners::surface);
             bindTerrainProgram(api);
@@ -171,7 +174,7 @@ public final class DhBridge {
     }
 
     /**
-     * DH's depth texture (window depth, 1 = no LOD), or 0 while DH does not render. Render thread.
+     * DH's depth texture (window depth; where there is no LOD 1, or 0 when reversed: {@link DhDepth}), or 0 while DH does not render. Render thread.
      */
     public static int depthTexture(long frame) {
         if (!rendering(frame)) {
@@ -279,14 +282,12 @@ public final class DhBridge {
         }
     }
 
-    /** atmos_Dh: x near, y far, z rendering, w 0. */
+    /** atmos_Dh: {@link DhDepth#write}. */
     public static void writeSlot(float[] out, long frame) {
         if (!rendering(frame)) {
             return;
         }
-        out[0] = near;
-        out[1] = far;
-        out[2] = 1f;
+        DEPTH.write(out);
     }
 
     /** 0.13.0: DH's client level wrapper of the last frame it drew, or null. */
@@ -345,6 +346,7 @@ public final class DhBridge {
         }
         return status + (fogCancels > 0 ? " | DH fog replaced" : "")
                 + (BOUND.contains("terrain program") ? " | LOD shading: " + DhTerrainProgram.status() : "")
+                + (BOUND.contains("clouds") ? " | DH clouds: " + com.solarbiscuit.atmosphera.lib.compat.lod.LodHostClouds.describe() : "")
                 + " | " + DhSurfacePass.describe();
     }
 
@@ -352,23 +354,5 @@ public final class DhBridge {
      * Post-program GLSL: {@code atmos_dhDistance(uv)} is the view distance (blocks, along the view axis) to DH's LOD
      * terrain at this screen uv, or 1e9 where there is none or DH is not rendering. Safe to include twice.
      */
-    public static final String GLSL = """
-            #ifndef ATMOS_DH_DECL
-            #define ATMOS_DH_DECL
-            uniform sampler2D atmos_DhDepth;
-            float atmos_dhDistance(vec2 atmosUv) {
-                if (atmos_Dh.z < 0.5) {
-                    return 1e9;
-                }
-                float atmosD = texture(atmos_DhDepth, atmosUv).r;
-                if (atmosD >= 1.0) {
-                    return 1e9;
-                }
-                float atmosN = atmos_Dh.x;
-                float atmosF = atmos_Dh.y;
-                float atmosNdc = atmosD * 2.0 - 1.0;
-                return 2.0 * atmosN * atmosF / max(atmosF + atmosN - atmosNdc * (atmosF - atmosN), 1e-6);
-            }
-            #endif
-            """;
+    public static final String GLSL = DhDepth.GLSL;
 }

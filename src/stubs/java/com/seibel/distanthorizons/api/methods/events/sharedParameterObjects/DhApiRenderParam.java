@@ -7,4 +7,5 @@ public class DhApiRenderParam {
     public float partialTicks;
     public float nearClipPlane;
     public float farClipPlane;
+    public final com.seibel.distanthorizons.api.objects.math.DhApiMat4f dhProjectionMatrix = new com.seibel.distanthorizons.api.objects.math.DhApiMat4f();
 }
