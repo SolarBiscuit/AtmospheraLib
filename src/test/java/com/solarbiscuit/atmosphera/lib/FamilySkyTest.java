@@ -61,6 +61,60 @@ class FamilySkyTest {
         assertThrows(InvocationTargetException.class, () -> night("{\"image\":\"a:b.jpg\",\"tint\":[1,2]}"));
     }
 
+    /** 2026-12-26: two shipped style files were all zero bytes after a power cut; the game only warned and drew the plain sky. */
+    @Test
+    void everyShippedNightStyleCanBeReadAndHasItsPicture() throws Exception {
+        for (String id : List.of("violet_core", "silver_river", "amethyst", "teal_dusk", "frost", "electric_blue", "arch", "ember")) {
+            String text = new String(resource("/assets/atmosphera/night_styles/" + id + ".json"), java.nio.charset.StandardCharsets.UTF_8);
+            Object meta = night(text);
+            assertEquals(true, part(meta, "dome"), id);
+            ResourceLocation image = (ResourceLocation) part(meta, "image");
+            java.awt.image.BufferedImage picture = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(
+                    resource("/assets/" + image.getNamespace() + "/" + image.getPath())));
+            assertEquals(json(text).get("width").getAsInt(), picture.getWidth(), id);
+            assertEquals(picture.getWidth(), picture.getHeight(), id);
+        }
+    }
+
+    private static byte[] resource(String path) throws Exception {
+        try (java.io.InputStream in = FamilySkyTest.class.getResourceAsStream(path)) {
+            assertTrue(in != null, path);
+            return in.readAllBytes();
+        }
+    }
+
+    /** AR-19: a picture of the whole sky says so; a resource pack's older style without the key stays a patch. */
+    @Test
+    void aNightPictureIsADomeOnlyWhenItSaysSo() throws Exception {
+        assertEquals(false, part(night("{\"image\":\"a:b.jpg\",\"tint\":[1,1,1]}"), "dome"));
+        assertEquals(false, part(night("{\"image\":\"a:b.jpg\",\"tint\":[1,1,1],\"projection\":\"flat\"}"), "dome"));
+        assertEquals(true, part(night("{\"image\":\"a:b.jpg\",\"tint\":[1,1,1],\"projection\":\"dome\"}"), "dome"));
+    }
+
+    /**
+     * AR-19: the shader's place in the picture, p = (h.z t.x - h.x t.y, h.x t.x + h.z t.y) times the angle over the rim's, as in
+     * {@code SkyGlsl.sky_photo}: the photo's side (the picture's bottom, where grow_nightsky.py puts it) lands on the night's
+     * bearing, nothing is mirrored, and the horizon lies inside the rim.
+     */
+    @Test
+    void theDomesPhotoSideFacesTheNightsBearing() throws Exception {
+        for (int bearing = 0; bearing < 360; bearing += 15) {
+            double b = Math.toRadians(bearing);
+            float[] out = new float[16];
+            call("sky.NightSky", "placeDome", new Class<?>[] {float[].class, float[].class},
+                    new float[] {(float) (0.7 * Math.sin(b)), 0.71f, (float) (0.7 * Math.cos(b))}, out);
+            double hx = Math.sin(b);
+            double hz = Math.cos(b);
+            assertEquals(0.0, hz * out[0] - hx * out[1], 1e-6);
+            assertEquals(1.0, hx * out[0] + hz * out[1], 1e-6);
+            // A quarter turn to the right of the photo (clockwise from above: north, east) is the picture's right side.
+            double rx = -hz;
+            double rz = hx;
+            assertEquals(1.0, rz * out[0] - rx * out[1], 1e-6);
+            assertEquals(90.0 / 93.0, Math.PI / 2 * out[3], 1e-6);
+        }
+    }
+
     @Test
     void theNightsOwnPhotoGoesBackToItsPlaceAfterAForcedOne() throws Exception {
         Object[] meta = (Object[]) field("sky.NightSky", "META");
