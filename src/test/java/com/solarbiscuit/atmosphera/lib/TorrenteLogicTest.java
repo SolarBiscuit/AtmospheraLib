@@ -228,4 +228,41 @@ class TorrenteLogicTest {
         assertFalse((boolean) call("water.PuddleTable$Known", "sameEntries", known, (Object) new byte[]{0, NAMED_YES, NAMED_NO}));
         assertFalse((boolean) call("water.PuddleTable$Known", "sameEntries", known, (Object) new byte[]{0, NAMED_YES}));
     }
+
+    /** Blocks NeoVoxy lifts the sea of its LODs: the pull of {@code lodWindowDepth}, seen from {@code eye} blocks above. */
+    private static double neoVoxyLift(double eye, double trueDistance, double tapSpread) {
+        return (0.1 + 0.002 * trueDistance + 0.5 * tapSpread) * eye / trueDistance;
+    }
+
+    /** 0.11.5 (NeoVoxy NVX-031): the mirror took the lifted sea of the LODs for an object and showed a dark ring. */
+    @Test
+    void mirrorNeverTakesTheLodSeaForAnObject() throws Exception {
+        double planeError = 1.0 / 64; // the column field's heights are steps of 1/16 block: 62.875 for water at 62.8906
+        double worst = 1e9;
+        for (int renderDistance = 2; renderDistance <= 32; renderDistance++) {
+            float start = Math.max(renderDistance * 16 - 8 - 36, 8);
+            for (double eye = 0.1; eye < 320; eye *= 1.17) {
+                for (double flat = start; flat < 20000; flat *= 1.07) {
+                    double real = Math.hypot(flat, eye);
+                    for (double spread = 0; spread <= 1; spread += 0.25) {
+                        double lift = neoVoxyLift(eye, real, spread);
+                        double pull = lift * real / eye;
+                        float floor = (float) call("water.MirrorFloor", "at", null, (float) (eye - lift), (float) (real - pull), start);
+                        worst = Math.min(worst, floor - lift - planeError);
+                    }
+                }
+            }
+        }
+        assertTrue(worst > 0.02, "room left over the lifted sea: " + worst);
+    }
+
+    /** 0.11.5: near water as before; a block standing on far water still is an object from the heights a player walks at. */
+    @Test
+    void mirrorStillReflectsWhatStandsOnTheWater() throws Exception {
+        assertEquals(0.05f, (float) call("water.MirrorFloor", "at", null, 28f, 60f, 84f));
+        assertEquals(0.05f, (float) call("water.MirrorFloor", "at", null, 0f, 200f, 84f), 1e-6f);
+        for (float distance = 84; distance < 3000; distance += 7) {
+            assertTrue((float) call("water.MirrorFloor", "at", null, 28.7f, distance, 84f) < 0.32f, "at " + distance);
+        }
+    }
 }
