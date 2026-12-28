@@ -15,12 +15,10 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -91,23 +89,28 @@ class GaleGuardsTest {
         return (double) method(tilt, axis, double.class).invoke(null, 4.0);
     }
 
-    /** GALE-007: when the lib rebuilds the chunks after its listeners, a changed table does not ask for it as well. */
+    /** GALE-007, LB-14: a changed table asks the lib for one rebuild, which the lib's own answers; the same table asks for none. */
     @Test
     void aBlacklistChangeRebuildsTheChunksOnce() throws Exception {
         Class<?> table = Class.forName(GALE + "waving.WavingTable");
         Constructor<?> make = table.getDeclaredConstructor(byte[].class, boolean.class, int.class);
         make.setAccessible(true);
-        Method publish = method(table, "publish", table, String.class, boolean.class);
+        Method publish = method(table, "publish", table, String.class);
         Field current = field(table, "current");
+        Field requests = field(com.solarbiscuit.atmosphera.lib.state.ChunkRebuilds.class, "REQUESTS");
+        Field waiting = field(requests.getType(), "waiting");
         Object before = current.get(null);
+        com.solarbiscuit.atmosphera.lib.state.ChunkRebuilds.rendererRestarts();
         try {
-            publish.invoke(null, make.newInstance(new byte[] {1, 2}, false, 1), "test", true);
-            // Without a game, asking for the rebuild fails: so the call above did not ask, and this one does.
-            var asked = assertThrows(InvocationTargetException.class,
-                    () -> publish.invoke(null, make.newInstance(new byte[] {2, 1}, false, 2), "test", false));
-            assertInstanceOf(NullPointerException.class, asked.getCause());
+            publish.invoke(null, make.newInstance(new byte[] {1, 2}, false, 1), "test");
+            assertTrue(waiting.getBoolean(requests.get(null)), "a changed table asks");
+            com.solarbiscuit.atmosphera.lib.state.ChunkRebuilds.rendererRestarts();
+            assertFalse(waiting.getBoolean(requests.get(null)), "answered by the lib's own rebuild");
+            publish.invoke(null, make.newInstance(new byte[] {1, 2}, false, 2), "test");
+            assertFalse(waiting.getBoolean(requests.get(null)), "the same table asks for nothing");
         } finally {
             current.set(null, before);
+            com.solarbiscuit.atmosphera.lib.state.ChunkRebuilds.rendererRestarts();
         }
     }
 

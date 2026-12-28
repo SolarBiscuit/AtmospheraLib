@@ -17,6 +17,7 @@ import com.solarbiscuit.atmosphera.lib.options.OptionsPage;
 import com.solarbiscuit.atmosphera.lib.shader.ShaderPatcher;
 import com.solarbiscuit.atmosphera.lib.shader.ShaderSnippets;
 import com.solarbiscuit.atmosphera.lib.state.AtmosState;
+import com.solarbiscuit.atmosphera.lib.state.ChunkRebuilds;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraftforge.client.event.CustomizeGuiOverlayEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
@@ -109,6 +110,7 @@ public final class AtmosClient {
         MinecraftForge.EVENT_BUS.addListener((TickEvent.RenderTickEvent e) -> {
             if (e.phase == TickEvent.Phase.START) {
                 com.solarbiscuit.atmosphera.lib.wind.ClientClock.update(net.minecraft.client.Minecraft.getInstance());
+                ChunkRebuilds.frameStarts(); // 0.23.7: chunk rebuilds asked since the last frame, as one
                 // 0.11.4: LOD rebuilds asked during the last frame go to NeoVoxy as one.
                 com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.flushRendererRebuild();
             }
@@ -143,6 +145,9 @@ public final class AtmosClient {
             com.solarbiscuit.atmosphera.lib.world.CasterTable.reset();
             com.solarbiscuit.atmosphera.lib.world.CanopyBlocks.reset();
         });
+        // 0.23.7: LOWEST, once every mod has its tables for this session.
+        MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, false,
+                net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn.class, e -> ChunkRebuilds.loggedIn());
         // 0.17.8: the canopy kinds read the leaves and logs tags, which the server sends after the login.
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.TagsUpdatedEvent e) -> {
             if (e.getUpdateCause() == net.minecraftforge.event.TagsUpdatedEvent.UpdateCause.CLIENT_PACKET_RECEIVED) {
