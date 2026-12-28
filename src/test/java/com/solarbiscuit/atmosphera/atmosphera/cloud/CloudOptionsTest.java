@@ -72,6 +72,7 @@ class CloudOptionsTest {
         assertEquals(CloudOptions.Shape.DEFAULT, CloudOptions.shape());
         assertEquals(CloudOptions.Look.DEFAULT, CloudOptions.look());
         assertEquals(CloudDome.Quality.MEDIUM, CloudOptions.tier());
+        assertEquals(CloudOptions.Links.DEFAULT, CloudOptions.links());
         CloudLight light = new CloudLight();
         light.set(0.3f, 0.5f, 0.8f, 0.3, 1f, 0f, 1f);
         float[] sun = light.sun.clone();
@@ -112,7 +113,7 @@ class CloudOptionsTest {
     }
 
     private static List<Object> now() {
-        return List.of(CloudOptions.settings(), CloudOptions.shape(), CloudOptions.look(), CloudOptions.tier());
+        return List.of(CloudOptions.settings(), CloudOptions.shape(), CloudOptions.look(), CloudOptions.tier(), CloudOptions.links());
     }
 
     @Test

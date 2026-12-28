@@ -118,6 +118,10 @@ public final class FrameUniforms {
                 com.solarbiscuit.atmosphera.lib.world.ColumnFieldShader::writeSlot);
         lib("atmos_SkyView", "sky view map (0.8.0): x 1 while the sky mod publishes its map (world.SkyView)",
                 com.solarbiscuit.atmosphera.lib.world.SkyView::writeSlot);
+        lib("atmos_CloudShadow", "cloud shadows (0.23.6): xy the camera's place in their map, z 1 / the map's size (blocks), w strength, 0 = none (world.CloudShadowShader)",
+                com.solarbiscuit.atmosphera.lib.world.CloudCover::writePlace);
+        lib("atmos_CloudShadow2", "cloud shadows (0.23.6): x the clouds' base over the camera, yz blocks sideways per block of height, w 1 / the clouds' depth",
+                com.solarbiscuit.atmosphera.lib.world.CloudCover::writeRay);
         lib("atmos_Dh", "Distant Horizons (0.7.0): x near plane, y far plane (blocks), z 1 while DH draws LODs, w 1 = depth reversed (compat.dh.DhDepth)",
                 out -> com.solarbiscuit.atmosphera.lib.compat.dh.DhBridge.writeSlot(out, lastFrame));
         lib("atmos_Lod", "x: LOD transition start, y: transition end (blocks from the camera), z: vanilla render distance (blocks), w: 1 while Voxy LODs draw Atmosphera shading", out -> {

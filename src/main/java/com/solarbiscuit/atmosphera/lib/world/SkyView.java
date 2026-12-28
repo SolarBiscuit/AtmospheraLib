@@ -51,8 +51,28 @@ public final class SkyView {
         provider = java.util.Objects.requireNonNull(texture, "texture");
     }
 
-    /** The map's texture, or 0 (no sky mod, its feature off, or not drawn lately). Render thread. */
+    private static volatile IntSupplier over;
+    private static volatile AtmosFeature overOwner;
+
+    /**
+     * 0.23.6: a map in the same layout that is read in place of the sky mod's while it is there (not 0): the sky with clouds over it. Its maker draws it over
+     * {@link #plain()}, or over the fog-to-sky blend where that is 0, as under another mod's skybox.
+     */
+    public static synchronized void registerOver(AtmosFeature ownerFeature, IntSupplier texture) {
+        overOwner = java.util.Objects.requireNonNull(ownerFeature, "feature");
+        over = java.util.Objects.requireNonNull(texture, "texture");
+    }
+
+    /** The map that is read, or 0 (no sky mod, its feature off, or not drawn lately). Render thread. */
     public static int texture() {
+        IntSupplier p = over;
+        AtmosFeature f = overOwner;
+        int map = p == null || f == null || !f.isActive() ? 0 : p.getAsInt();
+        return map != 0 ? map : plain();
+    }
+
+    /** The sky mod's own map, or 0. Render thread. */
+    public static int plain() {
         IntSupplier p = provider;
         AtmosFeature f = owner;
         if (p == null || f == null || !f.isActive()) {
