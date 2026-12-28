@@ -95,8 +95,8 @@ class CloudOptionsTest {
             }
             Object before = o.get();
             Object other = before instanceof Boolean b ? (Object) !b : before instanceof Double d ? (Object) (d * 0.5)
-                    : before instanceof Integer i ? (Object) (o.path().endsWith("distance") ? 3000 : i + 100000 / (o.path().endsWith("height") ? 1000 : 1))
-                    : o.path().endsWith("tint") ? "#FF8040" : "HIGH";
+                    : before instanceof Integer i ? (Object) (o.path().endsWith("distance") ? 3000 : o.path().endsWith("reach") ? 800 : i + 100000 / (o.path().endsWith("height") ? 1000 : 1))
+                    : o.path().endsWith("tint") ? "#FF8040" : o.path().endsWith("water_map") ? "LARGE" : "HIGH";
             List<Object> was = now();
             assertTrue(OptionAccess.set(o, other), o.path() + " " + other);
             if (!CloudOptions.update() || was.equals(now())) {
