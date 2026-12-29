@@ -2,6 +2,15 @@
   <img src="docs/img/showcase/banner.png" alt="AtmospheraLib: shared rendering library for the Atmosphera mods" width="100%">
 </p>
 
+<p align="center">
+  <a href="https://github.com/SolarBiscuit/Atmosphera"><img src="docs/img/family/atmosphera.png" width="108" alt="Atmosphera: sky"></a>
+  <a href="https://github.com/SolarBiscuit/Lumis"><img src="docs/img/family/lumis.png" width="108" alt="Lumis: light"></a>
+  <a href="https://github.com/SolarBiscuit/Torrente"><img src="docs/img/family/torrente.png" width="108" alt="Torrente: water"></a>
+  <a href="https://github.com/SolarBiscuit/Gale"><img src="docs/img/family/gale.png" width="108" alt="Gale: wind"></a>
+  <a href="https://github.com/SolarBiscuit/Stratos"><img src="docs/img/family/stratos.png" width="108" alt="Stratos: weather"></a>
+  <a href="https://github.com/SolarBiscuit/AtmospheraLib"><img src="docs/img/family/atmospheralib.png" width="108" alt="AtmospheraLib: the shared library"></a>
+</p>
+
 # AtmospheraLib
 
 AtmospheraLib is the shared library of the [Atmosphera](https://github.com/SolarBiscuit/Atmosphera) suite for Minecraft 1.20.1 on Forge. It patches the terrain shaders of a Sodium-port renderer (Embeddium or Xenon) once, and gives [Lumis](https://github.com/SolarBiscuit/Lumis), [Torrente](https://github.com/SolarBiscuit/Torrente), [Gale](https://github.com/SolarBiscuit/Gale), [Stratos](https://github.com/SolarBiscuit/Stratos) and the [Atmosphera](https://github.com/SolarBiscuit/Atmosphera) sky mod a common set of spare vertex bits, frame uniforms, scene copies, shared world data and a wind, weather and clock service. The feature mods stay thin because the library owns everything they share.
