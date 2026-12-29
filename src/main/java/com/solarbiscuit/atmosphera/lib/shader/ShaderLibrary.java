@@ -17,11 +17,14 @@ public final class ShaderLibrary {
             float atmos_lum(vec3 c) {
                 return dot(c, vec3(0.2126, 0.7152, 0.0722));
             }
-            // Two uniform numbers in [0, 1) from an integer cell (a fast integer hash).
+            // Two uniform numbers in [0, 1) from an integer cell. 0.23.8: own hash: one product, then n * (n + c), whose
+            // upper and lower half are the two numbers. Changing it: tools/common/hash (how random, how fast).
             vec2 atmos_hash22(vec2 atmosCell) {
-                uvec2 atmosQ = uvec2(ivec2(atmosCell)) * uvec2(1597334673u, 3812015801u);
-                uint atmosN = (atmosQ.x ^ atmosQ.y) * 1597334673u;
-                return vec2(uvec2(atmosN, atmosN * 0x2c1b3c6du) >> 8u) / 16777216.0;
+                uvec2 atmosQ = uvec2(ivec2(atmosCell));
+                uint atmosN = (atmosQ.x ^ (atmosQ.y << 16u)) * 0xb5d22443u;
+                atmosN ^= atmosN >> 16u;
+                atmosN *= atmosN + 0xefa75a07u;
+                return vec2(atmosN >> 16u, (atmosN ^ (atmosN >> 16u)) & 0xffffu) / 65536.0;
             }
             // Rain rings: stateless, one ring per half-block cell in two offset layers. A hash picks each cell's
             // center, start and rate (2400-3599 rings per hour, whole cycles, so the hourly wrap never jumps); the

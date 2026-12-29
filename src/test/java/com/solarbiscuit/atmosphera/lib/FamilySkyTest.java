@@ -64,7 +64,7 @@ class FamilySkyTest {
     /** 2026-12-26: two shipped style files were all zero bytes after a power cut; the game only warned and drew the plain sky. */
     @Test
     void everyShippedNightStyleCanBeReadAndHasItsPicture() throws Exception {
-        for (String id : List.of("violet_core", "silver_river", "amethyst", "teal_dusk", "frost", "electric_blue", "arch", "ember")) {
+        for (String id : List.of("violet_core", "linealis", "amethyst", "teal_dusk", "frosted_space", "electric_blue", "arch", "ember")) {
             String text = new String(resource("/assets/atmosphera/night_styles/" + id + ".json"), java.nio.charset.StandardCharsets.UTF_8);
             Object meta = night(text);
             assertEquals(true, part(meta, "dome"), id);
@@ -73,6 +73,28 @@ class FamilySkyTest {
                     resource("/assets/" + image.getNamespace() + "/" + image.getPath())));
             assertEquals(json(text).get("width").getAsInt(), picture.getWidth(), id);
             assertEquals(picture.getWidth(), picture.getHeight(), id);
+        }
+    }
+
+    /** Atmosphera 0.25.13: the two renamed night skies are converted in the config and in a saved profile, and nothing else is. */
+    @Test
+    void renamedNightSkiesKeepTheirPlaceInSavedSettings() throws Exception {
+        Class<?> mod = Class.forName("com.solarbiscuit.atmosphera.atmosphera.Atmosphera", false, FamilySkyTest.class.getClassLoader());
+        java.lang.reflect.Field field = mod.getDeclaredField("NIGHT_SKY_VALUE");
+        field.setAccessible(true);
+        java.util.regex.Pattern old = (java.util.regex.Pattern) field.get(null);
+        java.lang.reflect.Method name = mod.getDeclaredMethod("nightSkyName", String.class);
+        name.setAccessible(true);
+        for (String[] c : new String[][] {{"\tnight_style = \"SILVER_RIVER\"", "LINEALIS"}, {"\tnight_style = \"FROST\"", "FROSTED_SPACE"},
+                {"\"sky.night_style\" = \"frost\"", "FROSTED_SPACE"}}) {
+            java.util.regex.Matcher m = old.matcher("[sky]\r\n\t#   FROST: pale blue\r\n\tnight_styles = true\r\n" + c[0] + "\r\n");
+            assertTrue(m.find(), c[0]);
+            assertEquals(c[1], name.invoke(null, m.group(2)));
+            Class<?> style = Class.forName("com.solarbiscuit.atmosphera.atmosphera.sky.NightSky$Style");
+            assertTrue(java.util.Arrays.stream(style.getEnumConstants()).anyMatch(s -> ((Enum<?>) s).name().equals(c[1])), c[1]);
+        }
+        for (String kept : List.of("\tnight_style = \"FROSTED_SPACE\"", "\t#night_style = \"FROST\"", "\tnight_style = \"EMBER\"", "\tother_style = \"FROST\"")) {
+            assertEquals(false, old.matcher(kept).find(), kept);
         }
     }
 
