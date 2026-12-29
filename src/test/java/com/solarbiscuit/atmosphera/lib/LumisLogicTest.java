@@ -74,6 +74,27 @@ class LumisLogicTest {
         assertEquals(0f, weight(-1f, false, 0f));
     }
 
+    /** Lumis 0.20.9: the mist went out in one frame when the sunlight ended; no step of the sun may take more than a little. */
+    @Test
+    void theMistFadesThroughDuskAtEveryMoon() throws Exception {
+        Method share = method("atmosphere.MistFade", "share", float.class, float.class, float.class, float.class, float.class);
+        Method ramp = method("sun.SunModel", "smoothstep", float.class, float.class, float.class);
+        for (float moon = 0f; moon <= 1f; moon += 0.25f) {
+            float last = 1f;
+            for (float sun = 0.2f; sun > -0.3f; sun -= 0.0005f) { // about two ticks
+                float moonLight = sun < 0f ? 0.25f * moon * (float) ramp.invoke(null, 0.0349f, 0.1392f, -sun) : 0f;
+                float now = (float) share.invoke(null, sun, moonLight, 1f, 1f, 1f);
+                assertEquals(last, now, 0.01f, "moon " + moon + ", sun height " + sun);
+                last = now;
+            }
+            assertEquals(moon > 0f ? 1f : 0f, last, 1e-6f, "at night, moon " + moon);
+        }
+        assertEquals(1f, (float) share.invoke(null, 0f, 0f, 1f, 1f, 1f), 1e-6f, "sun on the horizon");
+        assertEquals(0f, (float) share.invoke(null, 1f, 0f, 1f, 1f, 0f), "in a cave");
+        assertEquals(0f, (float) share.invoke(null, 1f, 0f, 0f, 1f, 1f), "sun shafts off");
+        assertEquals(0f, (float) share.invoke(null, -1f, 0.25f, 1f, 0f, 1f), "moon shafts off");
+    }
+
     @Test
     void lightmapGradingRoundsAndKeepsANeutralColor() throws Exception {
         Method clamp = method("lightmap.LightmapGrader", "clamp", float.class);
