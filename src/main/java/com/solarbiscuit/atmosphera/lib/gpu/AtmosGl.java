@@ -4,6 +4,7 @@ import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL13C;
+import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GL45C;
 import org.lwjgl.opengl.GLCapabilities;
 
@@ -89,15 +90,19 @@ public final class AtmosGl {
 
     /**
      * Binds {@code texture} to {@code unit} (12 or more) for {@code target}. With direct state access the active unit
-     * is neither read nor changed; otherwise (and for texture 0, which must clear only {@code target}) it is saved and
-     * restored.
+     * is neither read nor changed; otherwise it is saved and restored.
+     * <p>
+     * 0.24.0 (LB-16): texture 0 binds {@link #empty} instead, with direct state access. By name a 0 clears every target of the
+     * unit (Lumis shares unit 14 between a 2D and a 3D texture), so each zero went the long way and read the active unit; the
+     * empty texture touches {@code target} alone and samples like none at all. After the shutdown it is a real 0 again.
      */
     public static void bindTextureUnit(int unit, int target, int texture) {
         if (PerfCounters.enabled) {
             PerfCounters.bindTexture(texture);
         }
-        // Binding 0 by unit would clear every target of the unit (Lumis shares unit 14 between a 2D and a 3D
-        // texture), so a zero bind keeps the per-target path.
+        if (texture == 0) {
+            texture = empty(target);
+        }
         if (texture != 0 && dsa()) {
             if (arb) {
                 org.lwjgl.opengl.ARBDirectStateAccess.glBindTextureUnit(unit, texture);
@@ -111,6 +116,81 @@ public final class AtmosGl {
         int previous = getInteger(GL13C.GL_ACTIVE_TEXTURE);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
         GL11C.glBindTexture(target, texture);
+        GL13C.glActiveTexture(previous);
+    }
+
+    private static int empty2D;
+    private static int empty3D;
+
+    /**
+     * A 1x1 texture that reads (0, 0, 0, 1), as a unit without a texture does; 0 without direct state access, for another target
+     * and once the client has stopped. Its texel is never written: the swizzle answers for it.
+     */
+    private static int empty(int target) {
+        boolean flat = target == GL11C.GL_TEXTURE_2D;
+        if (!flat && target != GL12C.GL_TEXTURE_3D || !dsa() || com.solarbiscuit.atmosphera.lib.client.AtmosClient.stopped()) {
+            return 0;
+        }
+        int texture = flat ? empty2D : empty3D;
+        if (texture == 0) {
+            texture = GpuResources.createTexture(target, flat ? "empty 2D texture" : "empty 3D texture");
+            int[] swizzle = {GL11C.GL_ZERO, GL11C.GL_ZERO, GL11C.GL_ZERO, GL11C.GL_ONE};
+            if (arb) {
+                if (flat) {
+                    org.lwjgl.opengl.ARBDirectStateAccess.glTextureStorage2D(texture, 1, GL11C.GL_RGBA8, 1, 1);
+                } else {
+                    org.lwjgl.opengl.ARBDirectStateAccess.glTextureStorage3D(texture, 1, GL11C.GL_RGBA8, 1, 1, 1);
+                }
+                org.lwjgl.opengl.ARBDirectStateAccess.glTextureParameteri(texture, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
+                org.lwjgl.opengl.ARBDirectStateAccess.glTextureParameteriv(texture, GL33C.GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+            } else {
+                if (flat) {
+                    GL45C.glTextureStorage2D(texture, 1, GL11C.GL_RGBA8, 1, 1);
+                } else {
+                    GL45C.glTextureStorage3D(texture, 1, GL11C.GL_RGBA8, 1, 1, 1);
+                }
+                GL45C.glTextureParameteri(texture, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
+                GL45C.glTextureParameteriv(texture, GL33C.GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+            }
+            GpuResources.textureBytes(texture, 4);
+            if (flat) {
+                empty2D = texture;
+            } else {
+                empty3D = texture;
+            }
+        }
+        return texture;
+    }
+
+    /**
+     * 0.24.0: gives the units 8 to 11 back to vanilla: {@code GlStateManager} tracks them, so after a bind here it would skip its
+     * own bind of the texture it believes is there. For a LOD host that does not clear the units itself (Distant Horizons).
+     */
+    public static void restoreTrackedUnits() {
+        for (int unit = 8; unit < 12; unit++) {
+            int cached = GlStateCache.cachedTexture2D(unit);
+            bindTextureUnit(unit, GL11C.GL_TEXTURE_2D, Math.max(0, cached)); // -1: deleted, or not readable
+        }
+    }
+
+    /**
+     * 0.24.0: {@code glGenerateMipmap} for {@code texture}. With direct state access nothing is bound; otherwise it is bound on
+     * {@code unit} (12 or more), which is left at 0.
+     */
+    public static void generateMipmap(int unit, int target, int texture) {
+        if (dsa()) {
+            if (arb) {
+                org.lwjgl.opengl.ARBDirectStateAccess.glGenerateTextureMipmap(texture);
+            } else {
+                GL45C.glGenerateTextureMipmap(texture);
+            }
+            return;
+        }
+        int previous = getInteger(GL13C.GL_ACTIVE_TEXTURE);
+        GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
+        GL11C.glBindTexture(target, texture);
+        org.lwjgl.opengl.GL30C.glGenerateMipmap(target);
+        GL11C.glBindTexture(target, 0);
         GL13C.glActiveTexture(previous);
     }
 

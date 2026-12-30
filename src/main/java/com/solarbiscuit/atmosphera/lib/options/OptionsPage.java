@@ -267,8 +267,19 @@ public final class OptionsPage {
         return pages;
     }
 
-    /** The mod's icon glyph (U+E000 of the font {@code <modid>:atmos_icon}) and a space before the page name. */
+    /** 0.24.0 (LB-15): the family's icons in one font, in glyph order from U+E000: each font has a 16 MB page of its own. */
+    static final ResourceLocation ICONS = new ResourceLocation("atmospheralib", "atmos_icons");
+    static final List<String> ICON_ORDER = List.of("atmospheralib", "lumis", "gale", "torrente", "atmosphera", "stratos");
+
+    /**
+     * The mod's icon glyph and a space before the page name. A mod outside the family has its own: U+E000 of the font
+     * {@code <modid>:atmos_icon}.
+     */
     static Component withIcon(String modId, Component title) {
+        int own = ICON_ORDER.indexOf(modId);
+        if (own >= 0) {
+            return icon(ICONS, (char) (0xE000 + own), title);
+        }
         ResourceLocation font = new ResourceLocation(modId, "atmos_icon");
         try {
             if (Minecraft.getInstance().getResourceManager()
@@ -278,7 +289,11 @@ public final class OptionsPage {
         } catch (Throwable e) {
             return title;
         }
-        MutableComponent icon = Component.literal("").withStyle(style -> style.withFont(font));
+        return icon(font, (char) 0xE000, title);
+    }
+
+    private static Component icon(ResourceLocation font, char glyph, Component title) {
+        MutableComponent icon = Component.literal(String.valueOf(glyph)).withStyle(style -> style.withFont(font));
         return Component.empty().append(icon).append(" ").append(title);
     }
 

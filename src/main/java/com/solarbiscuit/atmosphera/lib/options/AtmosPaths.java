@@ -58,11 +58,23 @@ public final class AtmosPaths {
      */
     static void write(Path file, String text) throws IOException {
         Path part = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(part, text, java.nio.charset.StandardCharsets.UTF_8);
+        boolean done = false;
         try {
-            Files.move(part, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(part, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.writeString(part, text, java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                Files.move(part, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(part, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            done = true;
+        } finally {
+            if (!done) { // 0.24.0 (LB-19): a full disk or a read-only file left the half-written copy behind
+                try {
+                    Files.deleteIfExists(part);
+                } catch (IOException ignored) {
+                    // the failure that brought us here is the one to report
+                }
+            }
         }
     }
 

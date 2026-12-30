@@ -92,7 +92,7 @@ public final class PerfCounters {
         if (enabled && !value) {
             deleteAll();
         }
-        enabled = value;
+        enabled = value && !com.solarbiscuit.atmosphera.lib.client.AtmosClient.stopped();
     }
 
     public static boolean isEnabled() {
@@ -263,6 +263,7 @@ public final class PerfCounters {
             return;
         }
         long now = System.nanoTime();
+        inPackCopy = false; // 0.24.0: a copy that threw never said it was done, and nothing was counted after it
         // Sections a pass left open (an exception, or an end that never ran) close at the frame's end.
         while (depth > 0) {
             depth--;
@@ -330,6 +331,8 @@ public final class PerfCounters {
         LOOKUP.clear();
         java.util.Arrays.fill(OPEN, null);
         depth = 0;
+        enabled = false; // 0.24.0: also at the shutdown, where frames still come
+        inPackCopy = false;
         queryOwner = null;
         frameStart = 0;
         windowStart = 0;

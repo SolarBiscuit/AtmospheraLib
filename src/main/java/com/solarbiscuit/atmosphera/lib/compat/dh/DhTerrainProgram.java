@@ -11,6 +11,7 @@ import com.solarbiscuit.atmosphera.lib.compat.lod.LodDraw;
 import com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge;
 import com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyHostGlsl;
 import com.solarbiscuit.atmosphera.lib.feature.AtmosFeature;
+import com.solarbiscuit.atmosphera.lib.gpu.AtmosGl;
 import com.solarbiscuit.atmosphera.lib.gpu.GpuTimers;
 import com.solarbiscuit.atmosphera.lib.shader.ShaderHook;
 import com.solarbiscuit.atmosphera.lib.shader.ShaderSnippets;
@@ -347,6 +348,9 @@ public final class DhTerrainProgram implements IDhApiShaderProgram {
         if (program != null) {
             program.unbind();
         }
+        if (active && !AtmosClient.stopped()) {
+            AtmosGl.restoreTrackedUnits(); // 0.24.0 (LB-16): NeoVoxy clears the units after its LODs, DH does not
+        }
     }
 
     /**
@@ -371,11 +375,15 @@ public final class DhTerrainProgram implements IDhApiShaderProgram {
         }
     }
 
+    private static final float[] CLIP = new float[4];
+
     private static void fill(IDhApiShaderProgram program, int clip, DhApiRenderParam param) {
         program.bind();
         program.fillUniformData(param);
         if (clip >= 0) {
-            GL20C.glUniform2f(clip, param.nearClipPlane, param.farClipPlane);
+            // 0.24.0 (LB-20): the planes and the direction of the projection DH draws with, as the haze and the shafts read them
+            DhBridge.DEPTH.write(CLIP);
+            GL20C.glUniform3f(clip, CLIP[0], CLIP[1], CLIP[3]);
         }
     }
 

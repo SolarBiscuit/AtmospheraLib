@@ -38,7 +38,7 @@ public final class GpuTimers {
         if (enabled && !value) {
             deleteAll();
         }
-        enabled = value && available();
+        enabled = value && !com.solarbiscuit.atmosphera.lib.client.AtmosClient.stopped() && available();
     }
 
     private static int available = -1;
@@ -112,7 +112,9 @@ public final class GpuTimers {
         return out;
     }
 
+    /** Also switches the timers off (0.24.0): at the shutdown a LOD host still draws, and each begin made a new query. */
     public static void deleteAll() {
+        enabled = false;
         for (Section s : SECTIONS.values()) {
             s.delete();
         }

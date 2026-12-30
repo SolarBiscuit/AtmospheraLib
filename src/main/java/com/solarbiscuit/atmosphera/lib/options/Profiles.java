@@ -79,6 +79,8 @@ public final class Profiles {
     private static boolean warnedLock;
     /** 0.18.0 (MIXOPT-004): a profile file larger than this is not one of ours. */
     private static final long MAX_BYTES = 2L << 20;
+    /** 0.24.0 (LB-19): a mod's settings are at most a table in a table. */
+    private static final int MAX_DEPTH = 16;
 
     private Profiles() {
     }
@@ -372,7 +374,11 @@ public final class Profiles {
     private static Config open(String name) {
         try {
             String text = read(name);
-            return text == null ? null : parse(text);
+            Config root = text == null ? null : parse(text);
+            if (root != null && deep(root, MAX_DEPTH)) { // 0.24.0: a table in a table for each level, further down than the stack goes
+                throw new IOException("tables nested more than " + MAX_DEPTH + " deep");
+            }
+            return root;
         } catch (IOException | RuntimeException | StackOverflowError e) {
             AtmospheraLib.LOGGER.warn("Profile {} could not be read: {}", name, e.toString());
             return null;
@@ -504,7 +510,8 @@ public final class Profiles {
         if (locked()) {
             return new Imported(Import.LOCKED, name);
         }
-        if (text.length() > MAX_BYTES) {
+        // 0.24.0: in bytes, as the file is measured, or a text with many accents was imported and then not read
+        if (text.length() > MAX_BYTES || text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
             return new Imported(Import.TOO_LARGE, name);
         }
         Import state = holdsSettings(text);
@@ -530,6 +537,9 @@ public final class Profiles {
     private static Import holdsSettings(String text) {
         try {
             Config root = parse(text);
+            if (deep(root, MAX_DEPTH)) {
+                return Import.NOT_READABLE;
+            }
             boolean any = com.solarbiscuit.atmosphera.lib.feature.AtmosModules.FAMILY.stream()
                     .anyMatch(id -> root.get(List.of(id)) instanceof UnmodifiableConfig);
             return any ? Import.DONE : Import.NO_SETTINGS;
@@ -589,6 +599,16 @@ public final class Profiles {
             setActive("");
         }
         return true;
+    }
+
+    /** Whether there are tables more than {@code left} levels down. */
+    static boolean deep(UnmodifiableConfig table, int left) {
+        for (UnmodifiableConfig.Entry entry : table.entrySet()) {
+            if (entry.getValue() instanceof UnmodifiableConfig inner && (left <= 0 || deep(inner, left - 1))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void flatten(String prefix, UnmodifiableConfig table, Map<String, Object> out) {

@@ -94,13 +94,14 @@ public final class DhTextPatch {
                 vec3 tint; vec3 bathyTint; vec3 light; float sky; float block; float fragDepth; float sceneDepth;
                 uint face; uint material; uint quadFlags; float lodScale; vec2 lightLevel; float faceShade;
             };
-            // DH's clip planes (near, far in blocks), set by the lib each pass
-            uniform vec2 atmosDhClip;
+            // near, far (blocks), 1 when DH's depth is reversed; set by the lib each pass (DhDepth)
+            uniform vec3 atmosDhClip;
             float voxyExt_linearDepth(float windowZ) {
                 float n = max(atmosDhClip.x, 0.01);
                 float f = max(atmosDhClip.y, n + 1.0);
                 float ndc = windowZ * 2.0 - 1.0;
-                return 2.0 * n * f / (f + n - ndc * (f - n));
+                return atmosDhClip.z > 0.5 ? n * f / max(n + ndc * (f - n), 1e-6)
+                        : 2.0 * n * f / max(f + n - ndc * (f - n), 1e-6);
             }
             """;
 

@@ -14,8 +14,12 @@ class RefreshTest {
     private static boolean lockHeld;
 
     @Test
-    void aListenerMayAskForARefresh() {
+    void aListenerMayAskForARefresh() throws Exception {
         FamilyBoot.boot();
+        FamilyBoot.withRegistries(RefreshTest::refresh); // Lumis's ore glow listens too, and loads the registries for every later test
+    }
+
+    private static void refresh() {
         AtmosState.refreshNow(); // whatever the first snapshot changes
         AtmosState.addListener((state, tier) -> {
             calls++;

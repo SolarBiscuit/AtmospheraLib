@@ -31,6 +31,18 @@ class AtmosJsonTest {
         assertThrows(RuntimeException.class, () -> read(""));
     }
 
+    /** 0.24.0: only what is really nested counts, and nothing in the text around it can hide that. */
+    @Test
+    void bracketsInTextAreNoNesting() throws IOException {
+        assertEquals("[".repeat(40), read("{\"a\":\"" + "[".repeat(40) + "\"}").get("a").getAsString());
+        assertEquals(1, read("{\"a\":\"\\\"[[\", // " + "[".repeat(40) + "\n 'b':'" + "{".repeat(40) + "', c:1}").get("c").getAsInt());
+        String deep = "[".repeat(AtmosJson.MAX_DEPTH) + "]".repeat(AtmosJson.MAX_DEPTH);
+        for (String before : new String[] {"", "\"t\":\"]]]]]]\",", "// say \"\n", "/* ' */", "'\"':1,", "x\":1,", "\"\\\\\":1,"}) {
+            assertThrows(IOException.class, () -> read("{" + before + "\"a\":" + deep + "}"), before);
+        }
+        assertEquals(1, read("{\"a\":" + deep.substring(1, deep.length() - 1) + "}").size(), "one less is taken");
+    }
+
     @Test
     void numbersAreFiniteAndInRangeOrNotTaken() throws IOException {
         JsonObject json = read("{\"ok\":[0.5, 9],\"nan\":[NaN, 1],\"big\":[1e999, 1],\"text\":[\"1\", 1],\"short\":[1]}");

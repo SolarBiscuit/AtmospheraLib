@@ -33,6 +33,7 @@ public final class Wind {
         WindProvider current = provider;
         if (Thread.currentThread() != renderThread) {
             current.global(level, partialTick, out);
+            calmIfBroken(out);
             return;
         }
         int bits = Float.floatToRawIntBits(partialTick);
@@ -41,6 +42,7 @@ public final class Wind {
             return;
         }
         current.global(level, partialTick, out);
+        calmIfBroken(out);
         CACHED.set(out.dirX, out.dirZ, out.strength, out.gust);
         cachedStamp = frameStamp;
         cachedLevel = level;
@@ -72,10 +74,22 @@ public final class Wind {
     /** 0.11.9: the global wind at a world-clock time; see {@link WindProvider#globalAt}. */
     public static void globalAt(Level level, double seconds, WindVector out) {
         provider.globalAt(level, seconds, out);
+        calmIfBroken(out);
     }
 
     public static void sample(Level level, double x, double y, double z, float partialTick, WindVector out) {
         provider.sample(level, x, y, z, partialTick, out);
+        calmIfBroken(out);
+    }
+
+    /**
+     * 0.24.0 (LB-17): a provider may come from any mod, and a number that is none would reach uniforms, particles and rain. All
+     * four are set to calm then, so that direction and strength belong together. A sum is finite only when each part is.
+     */
+    private static void calmIfBroken(WindVector out) {
+        if (!Float.isFinite(out.dirX + out.dirZ + out.strength + out.gust)) {
+            out.set(1f, 0f, 0f, 0f);
+        }
     }
 
     /** Slowly drifting direction, gusts, stronger in rain and thunder. Driven by the smoothed world clock and the dimension. */

@@ -658,10 +658,10 @@ public final class AtmosConfig {
         }
         for (AtmosConfig view : views) {
             if (view.dirty) {
-                view.dirty = false;
                 for (AtmosOption<?> option : view.options) {
                     try {
                         option.value.save();
+                        view.dirty = false; // 0.24.0: only now, so that the next save tries again after a failure
                         break; // one save writes the whole file
                     } catch (RuntimeException e) {
                         AtmospheraLib.LOGGER.warn("Could not save {}'s server settings: {}", view.modId, e.toString());

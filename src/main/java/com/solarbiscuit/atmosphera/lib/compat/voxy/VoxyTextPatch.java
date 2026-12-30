@@ -82,7 +82,7 @@ public final class VoxyTextPatch {
                     struct VoxyExtFragment {
                         vec4 colour; vec3 keep; bool premultiplied; vec4 vary; vec3 relPos; vec3 geoNormal; vec4 albedo;
                         vec3 tint; vec3 bathyTint; vec3 light; float sky; float block; float fragDepth; float sceneDepth;
-                        uint face; uint material; uint quadFlags; float lodScale;
+                        uint face; uint material; uint quadFlags; float lodScale; vec2 lightLevel; float faceShade;
                     };
                     float voxyExt_linearDepth(float windowZ) { return 0.0; }
                     """);
@@ -194,6 +194,9 @@ public final class VoxyTextPatch {
                     voxyTpF.material = voxyTpFlat.x;
                     voxyTpF.quadFlags = 0u;
                     voxyTpF.lodScale = 1.0;
+                    // 0.24.0 (LB-20): left out until now, and read where the source is NeoVoxy's own
+                    voxyTpF.lightLevel = vec2(voxyTpF.block, voxyTpF.sky) * 15.0;
+                    voxyTpF.faceShade = 1.0;// light comes without the shade here
                     voxyExt_fragment(voxyTpF);
                 #ifdef TRANSLUCENT
                     if (voxyTpF.premultiplied) {//Voxy blends with straight alpha

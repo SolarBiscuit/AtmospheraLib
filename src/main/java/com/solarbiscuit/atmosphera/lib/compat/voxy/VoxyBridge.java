@@ -489,6 +489,9 @@ public final class VoxyBridge {
 
     /** API 5: around NeoVoxy's composite (GPU timers; {@code lod_total} runs from the first LOD draw to here). */
     static void beforeComposite() {
+        if (AtmosClient.stopped()) {
+            return;
+        }
         beginLodTotal();
         GpuTimers.begin("lod_composite");
     }
@@ -501,6 +504,9 @@ public final class VoxyBridge {
 
     /** Before every LOD draw: the AtmosFrame buffer must be current and bound (Xenon may not have drawn this frame). */
     static void beforeLodDraw(boolean translucent) {
+        if (AtmosClient.stopped()) {
+            return; // 0.24.0: NeoVoxy draws on while the world is saved; the timers and the frame block are gone
+        }
         if (apiVersion >= 5) { // API 4 has no matching "after" callbacks
             beginLodTotal();
             GpuTimers.begin(translucent ? "lod_translucent" : "lod_opaque");

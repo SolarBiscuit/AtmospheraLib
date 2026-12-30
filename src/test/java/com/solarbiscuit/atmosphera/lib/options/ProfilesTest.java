@@ -230,6 +230,27 @@ class ProfilesTest {
         assertEquals(List.of(), Profiles.list());
     }
 
+    /** 0.24.0: refused, instead of running out of stack on the render thread. */
+    @Test
+    void aProfileThatIsNestedTooDeepIsRefused() throws IOException {
+        String deep = "[gale" + ".a".repeat(3000) + "]\nleaves = false\n";
+        put("Deep", deep);
+        assertNull(Profiles.load("Deep"));
+        assertFalse(Profiles.matches("Deep"));
+        assertEquals(Import.NOT_READABLE, Profiles.importText(deep, "Other", false).state());
+        put("Flat", "[gale.waving]\nleaves = false\n");
+        assertNotNull(Profiles.load("Flat"));
+    }
+
+    /** 0.24.0: the size of a text is what its file will have. */
+    @Test
+    void theSizeOfATextIsMeasuredInBytes() {
+        String text = "[gale.waving]\nleaves = false\n# ";
+        assertEquals(Import.TOO_LARGE, Profiles.importText(text + "\u00e9".repeat((1 << 20) + 1), "Accents", false).state());
+        assertEquals(Import.DONE, Profiles.importText(text + "\u00e9".repeat(1 << 19), "Fewer", false).state());
+        assertNotNull(Profiles.load("Fewer"));
+    }
+
     @Test
     void aLinkIsRefused() throws IOException {
         Path target = file("real.toml", "[gale.waving]\nleaves = false\n");

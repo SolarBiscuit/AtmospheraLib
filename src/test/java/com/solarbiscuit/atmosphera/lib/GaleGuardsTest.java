@@ -172,21 +172,21 @@ class GaleGuardsTest {
         assertTrue(windAt(level).strength > dry.strength, "real rain still counts");
     }
 
+    /** GR-5: what the deep shelter took comes back whole, and never as more than full wind. */
     @Test
-    void anotherProvidersBrokenWindIsCalm() throws Exception {
-        Method calm = method(Class.forName(GALE + "wind.GaleWind"), "calmIfBroken", WindVector.class);
-        for (int i = 0; i < 4; i++) {
-            float[] v = {0.6f, 0.8f, 0.5f, 0.2f};
-            v[i] = i % 2 == 0 ? Float.NaN : Float.POSITIVE_INFINITY;
-            WindVector wind = new WindVector();
-            wind.set(v[0], v[1], v[2], v[3]);
-            calm.invoke(null, wind);
-            assertEquals("1.0 0.0 0.0 0.0", wind.dirX + " " + wind.dirZ + " " + wind.strength + " " + wind.gust);
+    void theDeepShelterComesOutOnce() throws Exception {
+        Method out = method(Class.forName(GALE + "wind.GaleWind"), "withoutDeepShelter", float.class, float.class);
+        for (float wind = 0f; wind <= 1f; wind += 0.05f) {
+            assertEquals(wind, (float) out.invoke(null, 0.35f * wind, 1f), 1e-5f);
+            assertEquals(wind, (float) out.invoke(null, wind, 0f), 1e-6f);
+            float before = 0f;
+            for (float share = 0f; share <= 1f; share += 0.1f) {
+                float now = (float) out.invoke(null, wind, share);
+                assertTrue(now >= before && now <= 1f, "wind " + wind + ", share " + share + ": " + now);
+                before = now;
+            }
         }
-        WindVector good = new WindVector();
-        good.set(0.6f, 0.8f, 0.5f, 0.2f);
-        calm.invoke(null, good);
-        assertEquals("0.6 0.8 0.5 0.2", good.dirX + " " + good.dirZ + " " + good.strength + " " + good.gust);
+        assertEquals(1f, (float) out.invoke(null, 1f, 1f), "windy high ground: 2.86 before");
     }
 
     /** GALE-015, rejected: the shader subtracts 1 from the stored bend weight, and no weight is stored as 0. */

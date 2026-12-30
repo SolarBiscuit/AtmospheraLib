@@ -47,6 +47,13 @@ public final class GpuResources {
         return track(Type.TEXTURE, GL11C.glGenTextures(), owner);
     }
 
+    /** 0.24.0: a texture that exists without having been bound, for direct state access; only with {@link AtmosGl#dsa()}. */
+    static int createTexture(int target, String owner) {
+        boolean core = org.lwjgl.opengl.GL.getCapabilities().OpenGL45;
+        return track(Type.TEXTURE, core ? org.lwjgl.opengl.GL45C.glCreateTextures(target)
+                : org.lwjgl.opengl.ARBDirectStateAccess.glCreateTextures(target), owner);
+    }
+
     public static int framebuffer(String owner) {
         return track(Type.FRAMEBUFFER, GL30C.glGenFramebuffers(), owner);
     }
