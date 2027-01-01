@@ -58,7 +58,13 @@ public abstract class FluidRendererMixin {
         return vertices;
     }
 
-    @ModifyVariable(method = "render", at = @At(value = "STORE", ordinal = 0), ordinal = 0)
+    /**
+     * 0.24.3: changed where the material is first used, not where it is first stored. Emberbium stores the answer of its
+     * cache first, null for a fluid it has not met, and puts the material in the cache afterwards: neither may see ours.
+     */
+    @ModifyVariable(method = "render", at = @At(value = "INVOKE", ordinal = 0,
+            target = "Lme/jellysquid/mods/sodium/client/render/chunk/compile/ChunkBuildBuffers;get(Lme/jellysquid/mods/sodium/client/render/chunk/terrain/material/Material;)Lme/jellysquid/mods/sodium/client/render/chunk/compile/buffers/ChunkModelBuilder;"),
+            ordinal = 0)
     private Material atmos$materialVariant(Material material) {
         int bits = this.atmos$materialBits;
         return bits == 0 ? material : ((AtmosMaterial) material).atmos$withExtraBits(bits);
