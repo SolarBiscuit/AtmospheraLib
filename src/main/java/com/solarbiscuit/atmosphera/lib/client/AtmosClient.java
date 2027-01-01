@@ -85,6 +85,31 @@ public final class AtmosClient {
         if (level != null) {
             com.solarbiscuit.atmosphera.lib.world.Weather.dropSynced(level.dimension());
         }
+        letGo(level == null ? null : level.dimension(), disconnect);
+        // 0.24.4: a level unloaded after the logout is drawn again until the world has been saved (see worldGone)
+        lastLeft = level == null ? null : level.dimension();
+        letGoAgain = disconnect;
+    }
+
+    /** 0.24.4: what was left at the logout has to be let go once more, when its last frame has been drawn. */
+    private static boolean letGoAgain;
+    private static net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> lastLeft;
+
+    /**
+     * 0.24.4: the first frame after a logout that has no level. In a single-player world Minecraft sends the logout and the
+     * unload first, then draws that world until its server has stopped, and only then drops it. Whatever keeps the level it
+     * last worked with (the wind's cache, a mod's "has the level changed?") had it back by then, and the whole world
+     * stayed in memory at the title screen.
+     */
+    private static void worldGone() {
+        if (letGoAgain && !stopped && net.minecraft.client.Minecraft.getInstance().level == null) {
+            letGoAgain = false;
+            letGo(lastLeft, true);
+        }
+    }
+
+    /** Everything held of a level: the library's own, then what the mods registered. Safe to repeat. */
+    private static void letGo(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension, boolean disconnect) {
         CameraFluid.clear();
         com.solarbiscuit.atmosphera.lib.wind.ClientClock.leaveLevel();
         // 0.17.10: the sandstorm at the camera belongs to the level left behind.
@@ -96,7 +121,7 @@ public final class AtmosClient {
         com.solarbiscuit.atmosphera.lib.world.ColumnField.release();
         // 0.17.4: the sections that hold water are those of the next level's builds.
         com.solarbiscuit.atmosphera.lib.mesh.FluidSections.clear();
-        AtmosLifecycle.left(level == null ? null : level.dimension(), disconnect);
+        AtmosLifecycle.left(dimension, disconnect);
     }
 
     public static void init(IEventBus modBus) {
@@ -109,6 +134,7 @@ public final class AtmosClient {
         // Before anything of the frame reads the world clock (uniforms, wind for particles).
         MinecraftForge.EVENT_BUS.addListener((TickEvent.RenderTickEvent e) -> {
             if (e.phase == TickEvent.Phase.START) {
+                worldGone();
                 com.solarbiscuit.atmosphera.lib.wind.ClientClock.update(net.minecraft.client.Minecraft.getInstance());
                 ChunkRebuilds.frameStarts(); // 0.23.7: chunk rebuilds asked since the last frame, as one
                 // 0.11.4: LOD rebuilds asked during the last frame go to NeoVoxy as one.
@@ -139,6 +165,7 @@ public final class AtmosClient {
         });
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn e) -> {
             loggingOut = false;
+            letGoAgain = false;
             // 0.18.0 (CORE-023): also when the last session ended without a logout. The server's messages come after this.
             com.solarbiscuit.atmosphera.lib.world.Weather.clearSynced();
             com.solarbiscuit.atmosphera.lib.net.ServerSettings.clear();

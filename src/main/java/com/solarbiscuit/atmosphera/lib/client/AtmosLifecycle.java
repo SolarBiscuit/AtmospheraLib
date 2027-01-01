@@ -37,8 +37,8 @@ public final class AtmosLifecycle {
 
     /**
      * Drop what is held of the level left (the level itself, its entities and chunks, and what was worked out from them), so a
-     * world that was left does not stay in memory. A logout runs it twice (the logout, then the level's unload): it must be
-     * safe to repeat. The GL context is there.
+     * world that was left does not stay in memory. A logout runs it up to three times (the logout, the level's unload and,
+     * since 0.24.4, the first frame without a level): it must be safe to repeat. The GL context is there.
      */
     public static void onLeave(String owner, Leave action) {
         LEAVE.add(new Hook<>(owner, java.util.Objects.requireNonNull(action, "action")));
