@@ -47,6 +47,14 @@ public final class RatTestBridge {
             out.addProperty("on", on);
             return out;
         });
+        // 0.24.5
+        op("state_reads", 10_000, "driver: true asks the driver for the vertex array and stencil test at every state save, as before 0.24.5; false predicts them", args -> {
+            com.solarbiscuit.atmosphera.lib.gpu.KnownState.askDriver = flag(args, "driver", com.solarbiscuit.atmosphera.lib.gpu.KnownState.askDriver);
+            JsonObject out = new JsonObject();
+            out.addProperty("driver", com.solarbiscuit.atmosphera.lib.gpu.KnownState.askDriver);
+            out.addProperty("state", com.solarbiscuit.atmosphera.lib.gpu.KnownState.describe());
+            return out;
+        });
         // 0.21.0
         op("setting", 30_000, "mod, key (section.key): a setting's value and default; value: sets it as the settings screen does",
                 ProfileOps::setting);

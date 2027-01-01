@@ -20,7 +20,8 @@ import java.nio.ByteBuffer;
  * saved.restore();
  * </pre>
  * Since 0.3.23 the values {@code GlStateManager} caches come from its cache once {@link GlStateCache} has checked
- * them against the driver, and the vertex array binding is saved too.
+ * them against the driver, and the vertex array binding is saved too. Since 0.24.5 that and the stencil test are mostly known without a
+ * question ({@link KnownState}), and the scissor box is saved only while the scissor test is on.
  * Snapshots are pooled (0.3.22): {@link #restore()} returns the instance, so do not use it after restoring. Nested
  * saves are fine. A snapshot never restored is simply not reused.
  */
@@ -43,6 +44,8 @@ public final class GlStateSnapshot {
     private boolean stencil;
     private final boolean[] colorMask = new boolean[4];
     private final int[] scissorBox = new int[4];
+    /** 0.24.5: false when the scissor test was off and the driver was not asked: whoever turns it on sets its box as well. */
+    private boolean scissorBoxRead;
 
     /** Free snapshots (render thread only). */
     private static GlStateSnapshot[] pool = new GlStateSnapshot[4];
@@ -65,13 +68,25 @@ public final class GlStateSnapshot {
         // 0.17.9 (deep-dive GPU-001/018): inside another snapshot the outer save already changed blend, depth, cull and
         // the rest with raw GL calls, so vanilla's cache no longer matches the driver: a nested snapshot reads the driver.
         boolean nested = open > 0;
+        if (ReadCost.ON && !nested) {
+            ReadCost.measure();
+        }
         // Not cached by vanilla: always from the driver.
         s.drawFramebuffer = AtmosGl.getInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
         s.readFramebuffer = AtmosGl.getInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
         s.program = AtmosGl.getInteger(GL20C.GL_CURRENT_PROGRAM);
-        s.vertexArray = AtmosGl.getInteger(GL30C.GL_VERTEX_ARRAY_BINDING);
-        AtmosGl.getIntegerv(GL11C.GL_SCISSOR_BOX, s.scissorBox);
-        s.stencil = AtmosGl.isEnabled(GL11C.GL_STENCIL_TEST);
+        // 0.24.5: each of these three makes Mesa's GL thread finish its queue first (KnownState); the three above do not.
+        boolean known = !nested && KnownState.known();
+        if (known) {
+            s.vertexArray = KnownState.vertexArray();
+            s.stencil = KnownState.stencil();
+        } else {
+            s.vertexArray = AtmosGl.getInteger(GL30C.GL_VERTEX_ARRAY_BINDING);
+            s.stencil = AtmosGl.isEnabled(GL11C.GL_STENCIL_TEST);
+            if (!nested) {
+                KnownState.answered(s.vertexArray, s.stencil);
+            }
+        }
         // Cached by GlStateManager: from its cache once the check trusts the value (0.3.23, see GlStateCache).
         boolean verify = !nested && GlStateCache.beginSnapshot();
         direct = nested;
@@ -82,6 +97,10 @@ public final class GlStateSnapshot {
             s.readCached(false);
         } finally {
             direct = false;
+        }
+        s.scissorBoxRead = !known || s.scissor;
+        if (s.scissorBoxRead) {
+            AtmosGl.getIntegerv(GL11C.GL_SCISSOR_BOX, s.scissorBox);
         }
         // 0.17.9: on the stack only once fully read, so a throw above leaves no half-read snapshot to restore.
         s.inUse = true;
@@ -110,6 +129,7 @@ public final class GlStateSnapshot {
         GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer);
         GL20C.glUseProgram(program);
         GL30C.glBindVertexArray(vertexArray);
+        KnownState.restored(vertexArray);
         GL13C.glActiveTexture(activeTexture);
         GL11C.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         GL14C.glBlendFuncSeparate(blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha);
@@ -118,7 +138,9 @@ public final class GlStateSnapshot {
         GL11C.glDepthMask(depthMask);
         set(GL11C.GL_CULL_FACE, cull);
         set(GL11C.GL_SCISSOR_TEST, scissor);
-        GL11C.glScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
+        if (scissorBoxRead) {
+            GL11C.glScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
+        }
         set(GL11C.GL_STENCIL_TEST, stencil);
         GL11C.glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
         {

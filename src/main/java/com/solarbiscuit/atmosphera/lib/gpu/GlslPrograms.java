@@ -39,6 +39,14 @@ public final class GlslPrograms {
      * when that fails.
      */
     public static int compile(String owner, String vertexSource, String fragmentSource) {
+        long start = System.nanoTime();
+        int program = compileAny(owner, vertexSource, fragmentSource);
+        // 0.24.5: in debug.log, to tell a stall at first sight of an effect from every other one
+        AtmospheraLib.LOGGER.debug("Compiled {} in {} ms", owner, Math.round((System.nanoTime() - start) / 1e5) / 10.0);
+        return program;
+    }
+
+    private static int compileAny(String owner, String vertexSource, String fragmentSource) {
         if (GlslVersion.use460()) {
             String vertex = GlslVersion.raise(vertexSource);
             String fragment = GlslVersion.raise(fragmentSource);

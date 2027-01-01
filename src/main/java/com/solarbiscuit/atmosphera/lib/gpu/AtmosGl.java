@@ -355,6 +355,6 @@ public final class AtmosGl {
         String window = lastAverage < 0 ? "not measured yet"
                 : String.format(java.util.Locale.ROOT, "%.1f avg, %d max (last %d frames)", lastAverage, lastMax, WINDOW);
         return "glGet per frame (Atmosphera): " + window + " | direct state access " + (dsa() ? (arb ? "on (ARB)" : "on") : "off")
-                + " | " + GlStateCache.describe();
+                + " | " + GlStateCache.describe() + " | " + KnownState.describe();
     }
 }

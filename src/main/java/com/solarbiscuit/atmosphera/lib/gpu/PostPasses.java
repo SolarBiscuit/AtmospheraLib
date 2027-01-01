@@ -248,6 +248,15 @@ public final class PostPasses {
     }
 
     public static void run(Stage stage, Context context) {
+        KnownState.stage(stage);
+        try {
+            runAll(stage, context);
+        } finally {
+            KnownState.stage(null);
+        }
+    }
+
+    private static void runAll(Stage stage, Context context) {
         List<Entry> entries = frozen;
         for (int i = 0, n = entries.size(); i < n; i++) { // 0.17.2 (LB-8): no iterator per stage and frame
             Entry entry = entries.get(i);

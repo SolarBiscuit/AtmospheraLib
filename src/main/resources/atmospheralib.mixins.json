@@ -10,6 +10,7 @@
     "dh.DhTerrainPassMixin",
     "minecraft.ClientLevelMixin",
     "minecraft.GameRendererMixin",
+    "minecraft.GlStateManagerMixin",
     "minecraft.LevelRendererMixin",
     "minecraft.VertexBufferDrawMixin",
     "sodium.BlockRendererMixin",
