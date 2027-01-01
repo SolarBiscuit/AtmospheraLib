@@ -56,7 +56,7 @@ AtmospheraLib is built to a budget: **at most 0.1 ms of GPU time for the scene d
   <img src="docs/img/atmospheralib-cost.png" alt="Measured overhead of AtmospheraLib against its budgets" width="90%">
 </p>
 
-The figures below are the project's own measurements, taken with the in-repo scenes and tools on the RatPack 2.9 test client, an RX 7900 XTX. **They are AMD figures;** the library has also been run on an NVIDIA RTX 2080 Ti (Linux), and Intel is untested. On NVIDIA, the threaded-optimization driver makes every `glGet` wait for the driver thread, which is why the query count is tracked.
+The figures below are the project's own measurements, taken with the in-repo scenes and tools on the RatPack 2.9 test client, an RX 7900 XTX. **They are AMD figures;** the library has also been run on Linux, on an RX 7900 XTX with Mesa and on an NVIDIA RTX 2080 Ti, and Intel is untested. On NVIDIA, the threaded-optimization driver makes every `glGet` wait for the driver thread, which is why the query count is tracked.
 
 | Metric | Result |
 |---|---|
