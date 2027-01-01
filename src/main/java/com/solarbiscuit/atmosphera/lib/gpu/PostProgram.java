@@ -3,6 +3,9 @@ package com.solarbiscuit.atmosphera.lib.gpu;
 import org.lwjgl.opengl.GL20C;
 import org.slf4j.Logger;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -29,6 +32,9 @@ public final class PostProgram {
     private int id;
     private int[] locations = new int[0];
     private boolean failed;
+    /** 0.24.6: programs compiled on the title screen, in the order they were named. */
+    private static final List<PostProgram> EARLY = new ArrayList<>();
+    private BooleanSupplier wanted;
 
     /**
      * @param owner   the program's name in GL resource lists and compile errors
@@ -42,6 +48,32 @@ public final class PostProgram {
         this.vertex = vertex;
         this.fragment = fragment;
         this.uniforms = uniforms;
+    }
+
+    /**
+     * 0.24.6: compiles this program on the title screen while {@code wanted} says so, not in the frame that first draws with it, where
+     * the large ones take 10 to 65 ms. Without a title screen (a game that joins at once) it is compiled at first use as before.
+     * Any thread, during mod construction.
+     */
+    public PostProgram early(BooleanSupplier wanted) {
+        synchronized (EARLY) {
+            this.wanted = wanted;
+            EARLY.add(this);
+        }
+        return this;
+    }
+
+    /** Compiles at most one program that is wanted early. The lib calls it once a frame while no world is loaded; render thread. */
+    public static void compileEarly() {
+        synchronized (EARLY) {
+            for (int i = 0; i < EARLY.size(); i++) {
+                PostProgram p = EARLY.get(i);
+                if (p.id == 0 && !p.failed && p.wanted.getAsBoolean()) {
+                    p.ready();
+                    return;
+                }
+            }
+        }
     }
 
     /** Compiles on the first call; false (and nothing to draw) when it did not compile. */
@@ -70,6 +102,11 @@ public final class PostProgram {
     /** The location of the {@code index}-th uniform named at construction (-1 when the compiler removed it). */
     public int u(int index) {
         return locations[index];
+    }
+
+    /** All locations, in the order of the names; a new array after every compile. Not to be changed. 0.24.6. */
+    public int[] locations() {
+        return locations;
     }
 
     /** True after a failed compile, until {@link #release}. */

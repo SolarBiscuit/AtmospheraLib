@@ -135,6 +135,7 @@ public final class AtmosClient {
         MinecraftForge.EVENT_BUS.addListener((TickEvent.RenderTickEvent e) -> {
             if (e.phase == TickEvent.Phase.START) {
                 worldGone();
+                compileEarly();
                 com.solarbiscuit.atmosphera.lib.wind.ClientClock.update(net.minecraft.client.Minecraft.getInstance());
                 ChunkRebuilds.frameStarts(); // 0.23.7: chunk rebuilds asked since the last frame, as one
                 // 0.11.4: LOD rebuilds asked during the last frame go to NeoVoxy as one.
@@ -345,6 +346,14 @@ public final class AtmosClient {
         if (com.solarbiscuit.atmosphera.lib.compat.voxy.VoxyBridge.isActive()) {
             //Voxy draws its LODs with the AtmosFrame block too, also in frames where no Xenon program was patched
             FrameUniforms.update(frame);
+        }
+    }
+
+    /** 0.24.6: one program a frame, on the title screen and the menus before a world. */
+    private static void compileEarly() {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (!stopped && mc.level == null && mc.getOverlay() == null && mc.screen != null) {
+            com.solarbiscuit.atmosphera.lib.gpu.PostProgram.compileEarly();
         }
     }
 
