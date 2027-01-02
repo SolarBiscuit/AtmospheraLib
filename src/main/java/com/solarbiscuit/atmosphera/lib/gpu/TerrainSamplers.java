@@ -185,7 +185,7 @@ public final class TerrainSamplers {
                 requested.add(s);
             }
         }
-        requested.sort(Comparator.comparingInt((Sampler s) -> -s.priority));
+        requested.sort(Comparator.comparingInt((Sampler s) -> -s.priority).thenComparing(s -> s.name)); // 0.24.7: never by load order
         int next = FIRST_REQUESTED;
         // 0.17.9: 32 and up belong to the post passes (PostUnits)
         int limit = Math.min(maxCombined, PostUnits.FIRST);

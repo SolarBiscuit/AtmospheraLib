@@ -227,7 +227,7 @@ public final class PostPasses {
 
     public static synchronized void freeze() {
         List<Entry> sorted = new ArrayList<>(PASSES);
-        sorted.sort(Comparator.comparingInt(Entry::order));
+        sorted.sort(Comparator.comparingInt(Entry::order).thenComparing(e -> e.feature().ownerModId())); // 0.24.7: never by load order
         frozen = List.copyOf(sorted);
     }
 

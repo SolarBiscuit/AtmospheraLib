@@ -13,11 +13,12 @@ public final class BitField {
     private final Kind kind;
     private final String owner;
     private final String name;
-    private final int offset;
+    /** Final from {@link VertexBits#freeze} on (0.24.7): before, in the order in which the mods were built. */
+    private int offset;
     private final int width;
     private final int mask;
     /** 0.17.3 (LB-10): where a spilled material field sits in the light bits; -1 for every other field. */
-    private final int lightOffset;
+    private int lightOffset;
 
     BitField(Kind kind, String owner, String name, int offset, int width) {
         this(kind, owner, name, offset, width, -1);
@@ -33,6 +34,12 @@ public final class BitField {
         this.mask = (1 << width) - 1;
     }
 
+    /** 0.24.7: its place for good, from {@link VertexBits#freeze}. */
+    void place(int offset, int lightOffset) {
+        this.offset = offset;
+        this.lightOffset = lightOffset;
+    }
+
     public Kind kind() {
         return kind;
     }
@@ -45,6 +52,7 @@ public final class BitField {
         return name;
     }
 
+    /** Known after the freeze (client setup): don't keep it from mod construction. */
     public int offset() {
         return offset;
     }

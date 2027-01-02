@@ -35,7 +35,8 @@ public final class FeatureRegistry {
 
     public static synchronized void freeze() {
         if (frozen == null) {
-            frozen = List.copyOf(FEATURES);
+            // the list only: AtmosFeature.index stays the number each feature got when it was registered
+            frozen = com.solarbiscuit.atmosphera.lib.util.LoadOrder.fixed(FEATURES, 0, AtmosFeature::ownerModId);
         }
     }
 

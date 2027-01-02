@@ -47,6 +47,8 @@ public final class FrameUniforms {
 
     private static final List<Slot> SLOTS = new ArrayList<>();
     private static List<Slot> frozen;
+    /** The library's own slots, always the first ones. */
+    private static final int OWN_SLOTS;
 
     private static int buffer;
     private static volatile int binding = -1;
@@ -133,6 +135,7 @@ public final class FrameUniforms {
         lib("atmos_LodTerrain", "LOD terrain field (0.12.1): xy uploaded window center corner minus camera (blocks), z center texel (x & 255) + 256 * (z & 255), w 1 while live (world.LodTerrain)",
                 com.solarbiscuit.atmosphera.lib.world.LodTerrain::writeSlot);
         WITHIN_FRAME = new int[] {slot("atmos_FogColor"), slot("atmos_Proj"), slot("atmos_Flags")};
+        OWN_SLOTS = SLOTS.size();
     }
 
     private static int slot(String name) {
@@ -192,7 +195,7 @@ public final class FrameUniforms {
 
     public static synchronized void freeze() {
         if (frozen == null) {
-            frozen = List.copyOf(SLOTS);
+            frozen = com.solarbiscuit.atmosphera.lib.util.LoadOrder.fixed(SLOTS, OWN_SLOTS, Slot::name);
         }
     }
 

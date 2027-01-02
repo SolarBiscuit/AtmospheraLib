@@ -61,8 +61,6 @@ public final class VertexBits {
             lightUsed += width;
             FIELDS.add(field);
             SPILLED.add(field);
-            com.solarbiscuit.atmosphera.lib.AtmospheraLib.LOGGER.info("Material bits full: {}:{} uses light bits {}..{}.",
-                    owner, name, field.lightOffset(), field.lightOffset() + width - 1);
             return field;
         }
         int used = kind == BitField.Kind.MATERIAL ? materialUsed : lightUsed;
@@ -82,8 +80,58 @@ public final class VertexBits {
     }
 
     public static synchronized void freeze() {
-        frozen = true;
+        if (!frozen) {
+            frozen = true;
+            // the library's developer fields last, so that they are the ones that no longer fit
+            List<BitField> fixed = com.solarbiscuit.atmosphera.lib.util.LoadOrder.fixed(FIELDS, 0,
+                    f -> f.owner().equals(com.solarbiscuit.atmosphera.lib.AtmospheraLib.MOD_ID) ? "~" : f.owner());
+            if (place(fixed)) {
+                FIELDS.clear();
+                FIELDS.addAll(fixed);
+                SPILLED.clear();
+                for (BitField field : fixed) {
+                    if (field.spilled()) {
+                        SPILLED.add(field);
+                    }
+                }
+            }
+            for (BitField field : SPILLED) {
+                com.solarbiscuit.atmosphera.lib.AtmospheraLib.LOGGER.info("Material bits full: {}:{} uses light bits {}..{}.",
+                        field.owner(), field.name(), field.lightOffset(), field.lightOffset() + field.width() - 1);
+            }
+        }
         spilled = SPILLED.toArray(new BitField[0]);
+    }
+
+    /**
+     * 0.24.7 (LB-24): hands out the bits again, in this order and by the rules of {@link #allocate}. The bit numbers are part of
+     * the shader text. False when they don't fit this way (fields of several bits can leave a gap): nothing is changed then.
+     */
+    static boolean place(List<BitField> fields) {
+        int[][] places = new int[fields.size()][];
+        int material = 0, light = 0, spill = 0;
+        for (int i = 0; i < places.length; i++) {
+            BitField field = fields.get(i);
+            int width = field.width();
+            if (field.kind() == BitField.Kind.LIGHT) {
+                places[i] = new int[] {light, -1};
+                light += width;
+            } else if (material + width <= MATERIAL_BITS) {
+                places[i] = new int[] {material, -1};
+                material += width;
+            } else {
+                places[i] = new int[] {MATERIAL_BITS + spill, light};
+                spill += width;
+                light += width;
+            }
+        }
+        if (light > LIGHT_BITS) {
+            return false;
+        }
+        for (int i = 0; i < places.length; i++) {
+            fields.get(i).place(places[i][0], places[i][1]);
+        }
+        return true;
     }
 
     public static synchronized List<BitField> fields() {

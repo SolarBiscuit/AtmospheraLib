@@ -88,6 +88,29 @@ class VertexBitsTest {
         assertThrows(IllegalStateException.class, () -> VertexBits.light("test", "late", 1), "allocation after freeze");
     }
 
+    /** 0.24.7: the same bits and the same lines whichever mod was built first; fields that no longer fit go to the light bits. */
+    @Test
+    void placesDoNotDependOnWhoWasFirst() {
+        String[] expected = null;
+        for (int swap = 0; swap < 2; swap++) {
+            BitField a = new BitField(BitField.Kind.MATERIAL, "a", "one", swap * 2, 2);
+            BitField b = new BitField(BitField.Kind.MATERIAL, "b", "two", 4 - swap * 4, 2);
+            BitField c = new BitField(BitField.Kind.LIGHT, "b", "lamp", swap * 7, 4);
+            BitField d = new BitField(BitField.Kind.MATERIAL, "c", "three", 9 + swap, 2);
+            assertTrue(VertexBits.place(List.of(a, b, c, d)));
+            assertTrue(overlaps(List.of(a, b, c, d)).isEmpty(), () -> String.join("\n", overlaps(List.of(a, b, c, d))));
+            assertTrue(d.spilled() && d.lightOffset() == 4 && !a.spilled() && !b.spilled(), "only the last spills: " + d);
+            String[] now = {a.toString(), b.toString(), c.toString(), d.toString(), a.glslDefine(), d.glslDefine()};
+            if (expected != null) {
+                org.junit.jupiter.api.Assertions.assertArrayEquals(expected, now);
+            }
+            expected = now;
+        }
+        BitField wide = new BitField(BitField.Kind.LIGHT, "a", "wide", 3, 12);
+        assertEquals(false, VertexBits.place(List.of(wide, new BitField(BitField.Kind.LIGHT, "b", "more", 0, 5))), "17 bits do not fit");
+        assertEquals(3, wide.offset(), "nothing moved");
+    }
+
     /** One line per bit claimed twice, in the material bits or in the light bits. */
     static List<String> overlaps(List<BitField> fields) {
         BitField[] material = new BitField[32];

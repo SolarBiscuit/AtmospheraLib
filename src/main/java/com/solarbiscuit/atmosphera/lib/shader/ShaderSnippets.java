@@ -28,7 +28,7 @@ public final class ShaderSnippets {
 
     /**
      * @param passes {@link #PASS_SOLID} | {@link #PASS_CUTOUT} | {@link #PASS_TRANSLUCENT}
-     * @param order  lower runs first within a hook
+     * @param order  lower runs first within a hook; the same number: by mod id, then as registered
      */
     public static synchronized void register(AtmosFeature feature, ShaderHook hook, int passes, int order, String code) {
         if (frozen) {
@@ -44,7 +44,8 @@ public final class ShaderSnippets {
 
     public static synchronized void freeze() {
         frozen = true;
-        SNIPPETS.sort(Comparator.comparingInt(Snippet::order));
+        // 0.24.7: two mods with the same number: by mod id, not by which was built first
+        SNIPPETS.sort(Comparator.comparingInt(Snippet::order).thenComparing(s -> s.feature().ownerModId()));
         ShaderHook[] hooks = ShaderHook.values();
         AtmosFeature[][] table = new AtmosFeature[hooks.length][];
         for (ShaderHook hook : hooks) {
