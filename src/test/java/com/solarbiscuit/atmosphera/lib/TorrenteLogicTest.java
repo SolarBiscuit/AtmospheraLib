@@ -265,4 +265,40 @@ class TorrenteLogicTest {
             assertTrue((float) call("water.MirrorFloor", "at", null, 28.7f, distance, 84f) < 0.32f, "at " + distance);
         }
     }
+
+    /** 0.11.9 (T-21): the water plane on screen, against points of it looked up one by one. */
+    @Test
+    void planeViewAgreesWithPoints() throws Exception {
+        java.util.Random random = new java.util.Random(7);
+        org.joml.Vector4f v = new org.joml.Vector4f();
+        int hidden = 0;
+        for (int k = 0; k < 3000; k++) {
+            float pitch = random.nextFloat() * 180f - 90f;
+            float height = -0.1f - random.nextFloat() * (k % 2 == 0 ? 10f : 200f);
+            float reach = 144f;
+            org.joml.Matrix4f view = new org.joml.Matrix4f()
+                    .perspective((float) Math.toRadians(70), 16f / 9f, 0.05f, 512f)
+                    .rotateX((float) Math.toRadians(pitch)).rotateY(random.nextFloat() * 6.28f);
+            boolean visible = (Boolean) call("water.PlaneView", "visible", null, view, height, reach);
+            boolean found = false;
+            for (float x = -reach; x <= reach && !found; x += 6f) {
+                for (float z = -reach; z <= reach && !found; z += 6f) {
+                    view.transform(v.set(x, height, z, 1f));
+                    found = v.w > 0f && Math.abs(v.x) < v.w && Math.abs(v.y) < v.w && v.z > -v.w;
+                }
+            }
+            if (found) {
+                assertTrue(visible, "a point is on screen, pitch " + pitch + ", height " + height);
+            }
+            if (!visible) {
+                hidden++;
+            }
+        }
+        assertTrue(hidden > 500, "looking up hides the plane: " + hidden);
+        org.joml.Matrix4f lens = new org.joml.Matrix4f().perspective((float) Math.toRadians(70), 16f / 9f, 0.05f, 512f);
+        assertFalse((Boolean) call("water.PlaneView", "visible", null, new org.joml.Matrix4f(lens).rotateX((float) Math.toRadians(-65)), -10f, 1536f));
+        assertTrue((Boolean) call("water.PlaneView", "visible", null, new org.joml.Matrix4f(lens).rotateX((float) Math.toRadians(8)), -10f, 1536f));
+        // farther below than vanilla draws: distant land is still seen there
+        assertTrue((Boolean) call("water.PlaneView", "visible", null, new org.joml.Matrix4f(lens).rotateX((float) Math.toRadians(60)), -900f, 1536f));
+    }
 }
